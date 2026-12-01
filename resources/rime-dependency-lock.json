@@ -74,7 +74,7 @@
       "sha256": "de5e6b0e4913395c6bdfa90537febd9028ea4c0735d2cdb0cd9b45d5f51264f5",
       "bytes": 204579466,
       "root": "boost_1_91_0",
-      "unpacked_limit": 1000000000,
+      "unpacked_limit": 1600000000,
       "license_paths": [
         "LICENSE_1_0.txt"
       ]
