@@ -94,7 +94,7 @@ jobs:
 
       - name: Resolve pinned CocoaPods
         run: |
-          sudo gem install cocoapods -v 1.16.2 --no-document
+          sudo gem install cocoapods -v 1.17.0 --no-document
           pod install --deployment --no-repo-update
 
       - name: Run static and source-contract checks
