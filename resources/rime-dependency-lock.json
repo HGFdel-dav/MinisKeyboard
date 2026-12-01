@@ -173,11 +173,11 @@
     {
       "id": "lua-plugin",
       "repository": "https://github.com/imfuxiao/librime-lua",
-      "ref": "adf79436f0ca52859884d97a64e71e2cd8714505",
-      "url": "https://codeload.github.com/imfuxiao/librime-lua/tar.gz/adf79436f0ca52859884d97a64e71e2cd8714505",
-      "sha256": "6d11b8ac8987da5ad87f1682cdd7726658341a17dd26be1b9e04d35052bd8585",
-      "bytes": 36973,
-      "root": "librime-lua-adf79436f0ca52859884d97a64e71e2cd8714505",
+      "ref": "6da5d6cedb853380ed1b5b9b6979cb1a9c028353",
+      "url": "https://codeload.github.com/imfuxiao/librime-lua/tar.gz/6da5d6cedb853380ed1b5b9b6979cb1a9c028353",
+      "sha256": "300a65a7bdb59496cdfb49d70f2137f838bc44d8e889a2c37c332f4dee8bf52e",
+      "bytes": 51632,
+      "root": "librime-lua-6da5d6cedb853380ed1b5b9b6979cb1a9c028353",
       "unpacked_limit": 100000000,
       "license_paths": [
         "LICENSE"
