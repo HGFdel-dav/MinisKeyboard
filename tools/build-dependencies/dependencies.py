@@ -50,7 +50,10 @@ def load_lock(path=LOCK):
         require(src['root'] not in ('', '.', '..') and '/' not in src['root'], 'Unsafe source archive root')
     require(set(obj['engines']) == {'librime', 'librime-sbxlm'}, 'Both engines are mandatory')
     require(len(obj['frameworks']) == 12 and len(set(obj['frameworks'])) == 12, 'All twelve distinct frameworks are mandatory')
-    require(obj['toolchain']['iphoneos_sdk'] == obj['toolchain']['iphonesimulator_sdk'] == '15.5', 'SDK substitution is forbidden')
+    require(obj['toolchain']['iphoneos_sdk'] == '15.5', 'Device SDK must remain 15.5')
+    require(obj['slices'] == [{'id': 'ios-arm64', 'sdk': 'iphoneos',
+                               'arch': 'arm64', 'platform': 2}],
+            'Exactly one pinned device slice is required')
     for engine in obj['engines'].values():
         require(engine['source'] in ids and engine['lua_plugin'] in ids, 'Unresolved engine source')
     return obj

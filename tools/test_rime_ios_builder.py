@@ -48,7 +48,7 @@ class Engines(unittest.TestCase):
         with patch('ios_leaf.platform.system',return_value='Darwin'), patch('rime_ios.fetch_sources',return_value={'status':'PASS'}), patch('rime_ios.source_api_check',return_value=self.api),patch('rime_ios.extract_source',side_effect=self.extract):
             return b.run('lock',self.inputs)
     def test_six_engines_and_explicit_inputs(self):
-        result=self.run_recipe();self.assertEqual(result['status'],'RIME_IOS_ENGINES_BUILT');self.assertEqual(len(result['libraries']),6)
+        result=self.run_recipe();self.assertEqual(result['status'],'RIME_IOS_ENGINES_BUILT');self.assertEqual(len(result['libraries']),2)
         commands=json.loads((self.root/'work/commands.json').read_text())
         self.assertIn('rime-static',str(commands));self.assertNotIn('install-plugins',str(commands))
         for wrapper in (self.root/'work/source').glob('*/*/CMakeLists.txt'):

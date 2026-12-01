@@ -22,9 +22,9 @@ class MarisaIOSBuilder(IOSLeafBuilder):
         self.api = source_api_check(self.lock, self.cache, project=project)
         require_gates(self.toolchain, self.api, self.lock)
         slices = self.lock['slices']
-        require(len(slices) == 3 and {
+        require(len(slices) == 1 and {
             (s['id'], s['sdk'], s['arch']) for s in slices} == EXPECTED_SLICES,
-            'All three exact slices required')
+            'Exact device slice required')
         require(not self.work.exists(), 'Fresh non-existing workspace required')
         require(self.work != self.cache and self.cache not in self.work.parents
                 and self.work not in self.cache.parents, 'Workspace/cache overlap')

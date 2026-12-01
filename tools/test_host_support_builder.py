@@ -84,13 +84,13 @@ class HostSupportTests(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 7, 'fake stdout', 'fake compiler error')
         out = ''
         if argv == ['xcodebuild', '-version']:
-            out = 'Xcode 13.4.1\nBuild version 13F100'
+            out = 'Xcode 16.4\nBuild version 16F6'
             if self.fault == 'xcode':
                 out = 'Xcode 99.0\nBuild version BAD'
         elif argv == ['cmake', '--version']:
-            out = 'cmake version ' + ('99.0' if self.fault == 'cmake' else '3.25.3')
+            out = 'cmake version ' + ('99.0' if self.fault == 'cmake' else '3.31.5')
         elif '--show-sdk-version' in argv:
-            out = '12.3' if argv[2] == 'macosx' else '15.5'
+            out = '15.5'
             if self.fault == 'sdk':
                 out = '99.0'
         elif '--show-sdk-path' in argv:

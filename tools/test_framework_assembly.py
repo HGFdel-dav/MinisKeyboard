@@ -15,7 +15,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'build-dependencies'))
 from dependencies import Failure, load_lock
-from framework_assembly import FrameworkAssembly, FRAMEWORKS, SLICES, SIM
+from framework_assembly import FrameworkAssembly, FRAMEWORKS, SLICES
 from artifacts import archive_name
 
 
@@ -81,29 +81,20 @@ class AssemblyTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 23, 'synthetic stdout', 'synthetic failure')
         out = ''
         if argv == ['xcodebuild', '-version']:
-            out = 'Xcode 13.4.1\nBuild version 13F100\n'
+            out = 'Xcode 16.4\nBuild version 16F6\n'
             if self.damage == 'xcode': out = 'Xcode 99\nBuild version nope'
         elif '--show-sdk-version' in argv:
             out = '16.0' if self.damage == 'sdk' else '15.5'
-        elif argv[:3] == ['xcrun', 'lipo', '-create']:
-            dest = Path(argv[-1])
-            dest.write_bytes(fat(Path(argv[3]).read_bytes(), Path(argv[4]).read_bytes()))
-            if self.damage == 'lipo': dest.write_bytes(b'bad fat')
         elif argv[:2] == ['xcodebuild', '-create-xcframework']:
             xc = Path(argv[-1]); xc.mkdir(parents=True)
-            slices = []
-            for i, (ident, arches) in enumerate((('ios-arm64', ['arm64']),
-                                                (SIM, ['arm64', 'x86_64']))):
-                lib, hdr = Path(argv[3 + i * 4]), Path(argv[5 + i * 4])
-                dst = xc / ident; dst.mkdir()
-                shutil.copyfile(lib, dst / lib.name)
-                shutil.copytree(hdr, dst / 'Headers')
-                item = {'LibraryIdentifier': ident, 'LibraryPath': lib.name,
-                        'HeadersPath': 'Headers', 'SupportedPlatform': 'ios',
-                        'SupportedArchitectures': arches}
-                if i: item['SupportedPlatformVariant'] = 'simulator'
-                slices.append(item)
-            if self.damage == 'info': slices[1]['SupportedPlatformVariant'] = 'macabi'
+            lib, hdr = Path(argv[3]), Path(argv[5])
+            dst = xc / 'ios-arm64'; dst.mkdir()
+            shutil.copyfile(lib, dst / lib.name)
+            shutil.copytree(hdr, dst / 'Headers')
+            slices = [{'LibraryIdentifier': 'ios-arm64', 'LibraryPath': lib.name,
+                       'HeadersPath': 'Headers', 'SupportedPlatform': 'ios',
+                       'SupportedArchitectures': ['arm64']}]
+            if self.damage == 'info': slices[0]['SupportedPlatformVariant'] = 'macabi'
             if self.damage == 'headerspath': slices[0]['HeadersPath'] = '../escape'
             if self.damage == 'headers': (xc/'ios-arm64'/'Headers'/'public.h').write_text('changed')
             if self.damage == 'extra': (xc / 'unexpected').write_text('unexpected')
@@ -125,24 +116,20 @@ class AssemblyTests(unittest.TestCase):
         self.assertFalse(report['complete_rime_build'])
         self.assertEqual(report['link_smoke'], 'NOT_RUN')
         self.assertEqual(len(report['frameworks']), 12)
-        self.assertEqual(len(self.calls), 27)
-        self.assertEqual(len([c for c in self.calls if c[:3] == ['xcrun','lipo','-create']]), 12)
+        self.assertEqual(len(self.calls), 14)
         for c in self.calls:
             if '-create-xcframework' in c:
-                self.assertEqual(c.count('-library'), 2)
-                self.assertEqual(c.count('-headers'), 2)
-            if c[:3] == ['xcrun','lipo','-create']:
-                self.assertIn('ios-arm64-simulator', c[3])
-                self.assertIn('ios-x86_64-simulator', c[4])
+                self.assertEqual(c.count('-library'), 1)
+                self.assertEqual(c.count('-headers'), 1)
         for name, data in report['frameworks'].items():
             self.assertIn('ios-arm64/Headers/public.h', data['files'])
-            self.assertEqual(data['slices'][SIM]['objects_per_arch'], {'arm64': 1, 'x86_64': 1})
+            self.assertEqual(data['slices']['ios-arm64']['objects_per_arch'], {'arm64': 1})
         self.assertEqual(json.loads((b.work/'assembly-manifest.json').read_text()), report)
-        self.assertEqual(len(list(b.work.glob('command-*.stdout.log'))), 27)
-        self.assertEqual(len(list(b.work.glob('command-*.stderr.log'))), 27)
+        self.assertEqual(len(list(b.work.glob('command-*.stdout.log'))), 14)
+        self.assertEqual(len(list(b.work.glob('command-*.stderr.log'))), 14)
 
     def test_each_subcommand_failure_stops_and_keeps_failure_logs(self):
-        for n in range(1, 28):
+        for n in range(1, 15):
             with self.subTest(command=n):
                 self.calls = []; self.fail_at = n
                 b = self.builder('failure-%d' % n)
@@ -157,7 +144,7 @@ class AssemblyTests(unittest.TestCase):
                 self.assertEqual((b.work/('command-%03d.stderr.log' % n)).read_text(), 'synthetic failure')
 
     def test_output_validation_damage_and_toolchain_drift(self):
-        for damage in ('xcode', 'sdk', 'lipo', 'info', 'headerspath',
+        for damage in ('xcode', 'sdk', 'info', 'headerspath',
                        'headers', 'extra', 'symlink', 'archive'):
             with self.subTest(damage=damage):
                 self.calls = []; self.damage = damage
@@ -217,11 +204,6 @@ class AssemblyTests(unittest.TestCase):
                    + ['_' + s for s in self.lock['abi_contract']['required_module_symbols']]
                    + ['_RimeReplaceInput'])
         lib.write_bytes(archive('arm64', 2, symbols))
-        with self.assertRaises(Failure): self.run_fake()
-        self.assertEqual(self.calls, [])
-
-    def test_simulator_headers_must_match(self):
-        (self.inputs['ios-x86_64-simulator']['librime']['headers']/'public.h').write_text('different')
         with self.assertRaises(Failure): self.run_fake()
         self.assertEqual(self.calls, [])
 

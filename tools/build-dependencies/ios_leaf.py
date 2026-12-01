@@ -28,8 +28,6 @@ RECIPES = {
 }
 EXPECTED_SLICES = {
     ('ios-arm64', 'iphoneos', 'arm64'),
-    ('ios-arm64-simulator', 'iphonesimulator', 'arm64'),
-    ('ios-x86_64-simulator', 'iphonesimulator', 'x86_64'),
 }
 
 
@@ -42,7 +40,7 @@ def require_gates(toolchain, api, lock=None):
             'Both engine ABI contracts must pass')
     if lock is not None:
         for key in ('xcode_version', 'xcode_build', 'cmake_version',
-                    'iphoneos_sdk', 'iphonesimulator_sdk', 'macosx_sdk'):
+                    'iphoneos_sdk', 'macosx_sdk'):
             require(toolchain.get(key) == lock['toolchain'][key],
                     'Toolchain receipt differs from lock: ' + key)
 
@@ -109,9 +107,9 @@ class IOSLeafBuilder:
         self.api = source_api_check(self.lock, self.cache, project=project)
         require_gates(self.toolchain, self.api, self.lock)
         slices = self.lock['slices']
-        require(len(slices) == 3 and {
+        require(len(slices) == 1 and {
             (x['id'], x['sdk'], x['arch']) for x in slices} == EXPECTED_SLICES,
-            'All three exact slices required')
+            'Exact device slice required')
         require(not self.work.exists(), 'Fresh non-existing workspace required')
         require(self.work != self.cache and self.cache not in self.work.parents
                 and self.work not in self.cache.parents, 'Workspace/cache overlap')
@@ -165,7 +163,7 @@ class IOSLeafBuilder:
                         'headers': str((prefix / 'include').relative_to(self.work)), 'sha256': digest(lib),
                         'bytes': lib.stat().st_size, 'arch': archs[0]})
                     write_json(path, receipt)
-            require(len(receipt['libraries']) == 12, 'Partial static-library build')
+            require(len(receipt['libraries']) == len(slices) * len(RECIPES), 'Partial static-library build')
             # Platform/minimum OS/member inspection belongs to final artifact verification.
             receipt.update(status='PARTIAL_IOS_LEAF_BUILD_PASS',
                            final_macho_platform_validation='NOT_RUN',

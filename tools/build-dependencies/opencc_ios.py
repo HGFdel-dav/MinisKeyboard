@@ -66,8 +66,8 @@ class OpenCCIOSBuilder(IOSLeafBuilder):
         self.api = source_api_check(self.lock, self.cache, project=project)
         require_gates(self.toolchain, self.api, self.lock)
         slices = self.lock['slices']
-        require(len(slices) == 3 and {(s['id'], s['sdk'], s['arch']) for s in slices}
-                == EXPECTED_SLICES, 'All exact three slices required')
+        require(len(slices) == 1 and {(s['id'], s['sdk'], s['arch']) for s in slices}
+                == EXPECTED_SLICES, 'Exact device slice required')
         require(set(marisa_inputs) == {s['id'] for s in slices},
                 'All three Marisa slice inputs required')
         inputs = {}

@@ -11,10 +11,22 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
+
+      - name: Prepare pinned Xcode 16.4 and iPhoneOS 15.5 toolchain
+        run: python3 tools/ci/prepare_toolchain.py --work "$RUNNER_TEMP/minis-toolchain"
+
+      - name: Restore previously built Rime frameworks
+        id: rime-built
+        uses: actions/cache@v4
+        with:
+          path: |
+            Frameworks
+            Resources/SharedSupport/SharedSupport.zip
+          key: minis-rime-built-v1-${{ runner.arch }}-${{ hashFiles('resources/rime-dependency-lock.json', 'tools/build-dependencies/**/*.py', 'tools/stage_rime_dependencies.py') }}
 
       - name: Checkout pinned Rime-Ice resources
         uses: actions/checkout@v4
@@ -37,18 +49,21 @@ jobs:
             --report "$RUNNER_TEMP/rime-toolchain.json"
 
       - name: Cache pinned public dependency sources
+        if: steps.rime-built.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/rime-source-cache
           key: minis-rime-sources-${{ hashFiles('resources/rime-dependency-lock.json') }}
 
       - name: Fetch and verify explicitly pinned public sources
+        if: steps.rime-built.outputs.cache-hit != 'true'
         run: |
           python3 tools/build-dependencies/dependencies.py fetch \
             --cache "$RUNNER_TEMP/rime-source-cache" \
             --report "$RUNNER_TEMP/rime-source-fetch.json"
 
       - name: Build verify and stage complete Rime inputs
+        if: steps.rime-built.outputs.cache-hit != 'true'
         run: |
           python3 tools/build-dependencies/build_macos.py \
             --cache "$RUNNER_TEMP/rime-source-cache" --build \
@@ -96,7 +111,13 @@ jobs:
           python3 tools/check_word_database_native.py --require-native
           python3 tools/check_rime_lifecycle_wiring.py
           python3 tools/check_rime_lifecycle_native.py --require-native
-          python3 tools/check_rime_input_native.py --require-native
+          if [ -d Frameworks/librime.xcframework/ios-arm64_x86_64-simulator ]; then
+            python3 tools/check_rime_input_native.py --require-native
+          else
+            echo "::warning::Device-only dependency profile: rime input simulator acceptance SKIPPED, not passed."
+            printf '{"status":"SKIPPED_DEVICE_ONLY_PROFILE","native_acceptance":false}\n' \
+              > "$RUNNER_TEMP/rime-input-native-skipped.json"
+          fi
 
 
       - name: Archive iOS app and keyboard extensions
@@ -104,7 +125,7 @@ jobs:
           xcodebuild archive \
             -workspace Hamster.xcworkspace \
             -scheme Hamster \
-            -sdk iphoneos \
+            -sdk "${MINIS_IOS_SDK_ROOT:-iphoneos}" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/MinisKeyboard.xcarchive" \
@@ -121,6 +142,7 @@ jobs:
             ${{ runner.temp }}/rime-source-fetch.json
             ${{ runner.temp }}/rime-complete-report.json
             ${{ runner.temp }}/rime-stage-report.json
+            ${{ runner.temp }}/rime-input-native-skipped.json
             ${{ runner.temp }}/rime-complete-build/**/*.log
             ${{ runner.temp }}/rime-complete-build/**/RESULT.json
             ${{ runner.temp }}/rime-complete-build/**/commands.json

@@ -3,14 +3,20 @@
   "status": "SOURCE_LOCKED_BOTH_SOURCE_API_MATCHED_BUILD_NOT_RUN",
   "source_date_epoch": 1701347218,
   "toolchain": {
-    "xcode_version": "13.4.1",
-    "xcode_build": "13F100",
-    "cmake_version": "3.25.3",
+    "xcode_version": "16.4",
+    "xcode_build": "16F6",
+    "cmake_version": "3.31.5",
     "iphoneos_sdk": "15.5",
-    "iphonesimulator_sdk": "15.5",
-    "macosx_sdk": "12.3",
+    "macosx_sdk": "15.5",
     "deployment_target": "15.0",
     "python_minimum": "3.9"
+  },
+  "device_sdk_source": {
+    "kind": "external-iphoneos-sdk",
+    "repository": "xybp888/iOS-SDKs",
+    "commit": "4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff",
+    "path": "iPhoneOS15.5.sdk",
+    "version": "15.5"
   },
   "slices": [
     {
@@ -18,18 +24,6 @@
       "sdk": "iphoneos",
       "arch": "arm64",
       "platform": 2
-    },
-    {
-      "id": "ios-arm64-simulator",
-      "sdk": "iphonesimulator",
-      "arch": "arm64",
-      "platform": 7
-    },
-    {
-      "id": "ios-x86_64-simulator",
-      "sdk": "iphonesimulator",
-      "arch": "x86_64",
-      "platform": 7
     }
   ],
   "frameworks": [

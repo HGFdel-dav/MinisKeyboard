@@ -28,7 +28,7 @@ def require_gates(toolchain, api, lock=None):
             'Both individual engine source API contracts must pass')
     if lock is not None:
         for key in ('xcode_version', 'xcode_build', 'cmake_version',
-                    'iphoneos_sdk', 'iphonesimulator_sdk', 'macosx_sdk'):
+                    'iphoneos_sdk', 'macosx_sdk'):
             require(toolchain.get(key) == lock['toolchain'][key],
                     'Toolchain receipt differs from lock: ' + key)
 
@@ -112,7 +112,6 @@ class HostSupportBuilder:
             require(self.command(['cmake', '--version']).splitlines()[0] ==
                     'cmake version ' + tc['cmake_version'], 'Selected CMake differs from lock')
             for sdk_name, key in (('iphoneos', 'iphoneos_sdk'),
-                                  ('iphonesimulator', 'iphonesimulator_sdk'),
                                   ('macosx', 'macosx_sdk')):
                 require(self.command(['xcrun', '--sdk', sdk_name, '--show-sdk-version']) == tc[key],
                         'Selected SDK differs from lock: ' + sdk_name)

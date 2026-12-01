@@ -15,7 +15,7 @@ class LinkTests(unittest.TestCase):
         self.calls.append(argv)
         if self.fail_at==len(self.calls):return subprocess.CompletedProcess(argv,3,'','injected')
         out=''
-        if argv==['xcodebuild','-version']:out='Xcode 13.4.1\nBuild version 13F100'
+        if argv==['xcodebuild','-version']:out='Xcode 16.4\nBuild version 16F6'
         elif '--show-sdk-path' in argv:
             p=self.root/'sdk';p.mkdir(exist_ok=True);out=str(p)
         elif '--show-sdk-version' in argv:out='15.5'
@@ -39,10 +39,10 @@ class LinkTests(unittest.TestCase):
         with patch('ios_leaf.platform.system',return_value='Darwin'):
             return builder.run('lock',self.inputs)
     def test_six_real_command_shapes_and_images(self):
-        r=self.run_fake();self.assertEqual(len(r['link_smoke']),6)
-        self.assertEqual(r['status'],'SIX_LINK_SMOKES_PASS');self.assertEqual(len(self.calls),25)
+        r=self.run_fake();self.assertEqual(len(r['link_smoke']),2)
+        self.assertEqual(r['status'],'DUAL_ENGINE_LINK_SMOKES_PASS');self.assertEqual(len(self.calls),9)
     def test_every_command_failure_stops(self):
-        for n in range(1,26):
+        for n in range(1,10):
             with self.subTest(command=n):
                 self.calls=[];self.fail_at=n
                 with self.assertRaises(Failure):self.run_fake('failure-'+str(n))

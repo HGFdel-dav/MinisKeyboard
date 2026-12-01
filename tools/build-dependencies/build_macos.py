@@ -76,7 +76,6 @@ def toolchain_preflight(lock):
         require(xv_match is not None and xb_match is not None, 'Unable to parse Xcode version/build')
         xcode_version, xcode_build = xv_match.group(1), xb_match.group(1)
         iphoneos_sdk = _run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'])
-        iphonesim_sdk = _run(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
         macosx_sdk = _run(['xcrun', '--sdk', 'macosx', '--show-sdk-version'])
         cmake_out = _run(['cmake', '--version']).splitlines()[0]
         cm_match = re.search(r'cmake version\s+([0-9.]+)', cmake_out)
@@ -86,7 +85,6 @@ def toolchain_preflight(lock):
         require(xcode_version == tc['xcode_version'], f"Expected Xcode {tc['xcode_version']}, got {xcode_version}")
         require(xcode_build == tc['xcode_build'], f"Expected Xcode build {tc['xcode_build']}, got {xcode_build}")
         require(iphoneos_sdk == tc['iphoneos_sdk'], f"Expected iPhoneOS SDK {tc['iphoneos_sdk']}, got {iphoneos_sdk}")
-        require(iphonesim_sdk == tc['iphonesimulator_sdk'], f"Expected iPhoneSimulator SDK {tc['iphonesimulator_sdk']}, got {iphonesim_sdk}")
         require(macosx_sdk == tc['macosx_sdk'], f"Expected MacOSX SDK {tc['macosx_sdk']}, got {macosx_sdk}")
         require(cmake_version == tc['cmake_version'], f"Expected CMake {tc['cmake_version']}, got {cmake_version}")
         return {
@@ -97,11 +95,10 @@ def toolchain_preflight(lock):
             'xcode_build': xcode_build,
             'cmake_version': cmake_version,
             'iphoneos_sdk': iphoneos_sdk,
-            'iphonesimulator_sdk': iphonesim_sdk,
             'macosx_sdk': macosx_sdk,
             'deployment_target': tc['deployment_target'],
             'sdk_roots': {sdk: _run(['xcrun', '--sdk', sdk, '--show-sdk-path'])
-                          for sdk in ('iphoneos', 'iphonesimulator')},
+                          for sdk in ('iphoneos',)},
         }
     except Exception as exc:
         return {

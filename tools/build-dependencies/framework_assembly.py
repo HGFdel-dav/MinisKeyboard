@@ -20,10 +20,7 @@ from dependencies import LOCK, digest, load_lock, require, write_json
 FRAMEWORKS = ('librime', 'librime-sbxlm', 'boost_atomic', 'boost_filesystem',
               'boost_regex', 'boost_system', 'boost_locale', 'libglog',
               'libleveldb', 'libmarisa', 'libopencc', 'libyaml-cpp')
-SLICES = {'ios-arm64': ('iphoneos', 'arm64', 2),
-          'ios-arm64-simulator': ('iphonesimulator', 'arm64', 7),
-          'ios-x86_64-simulator': ('iphonesimulator', 'x86_64', 7)}
-SIM = 'ios-arm64_x86_64-simulator'
+SLICES = {'ios-arm64': ('iphoneos', 'arm64', 2)}
 
 
 def safe_path(value):
@@ -103,12 +100,13 @@ class FrameworkAssembly:
         require(platform.system() == 'Darwin', 'Darwin required for XCFramework assembly')
         require(self.lock == load_lock(), 'Assembly requires the unchanged project lock')
         tc = self.lock['toolchain']
-        require(tc['iphoneos_sdk'] == tc['iphonesimulator_sdk'] == '15.5'
-                and tc['deployment_target'] == '15.0', 'Only locked SDK 15.5/minimum 15.0')
+        require(tc['iphoneos_sdk'] == '15.5'
+                and tc['deployment_target'] == '15.0',
+                'Only locked device SDK 15.5/minimum 15.0')
         require(tuple(self.lock['frameworks']) == FRAMEWORKS, 'Exact twelve frameworks required')
-        require(len(self.lock['slices']) == 3 and
+        require(len(self.lock['slices']) == 1 and
                 {s['id']: (s['sdk'], s['arch'], s['platform'])
-                 for s in self.lock['slices']} == SLICES, 'Exact three slices required')
+                 for s in self.lock['slices']} == SLICES, 'Exact device slice required')
         require(self.toolchain.get('status') == 'PASS', 'Toolchain preflight required')
         for k, v in tc.items():
             if k != 'python_minimum':
@@ -164,10 +162,6 @@ class FrameworkAssembly:
                 checked[sid][name] = (lib, headers, hdr)
                 provenance[sid][name] = {'library': str(lib), 'sha256': digest(lib),
                                          'headers': str(headers), 'header_files': hdr}
-        for name in FRAMEWORKS:
-            require(checked['ios-arm64-simulator'][name][2] ==
-                    checked['ios-x86_64-simulator'][name][2],
-                    'Simulator headers differ between architectures: ' + name)
         self.work.mkdir(parents=True, exist_ok=False)
         report = {'format': 1, 'status': 'RUNNING', 'scope': 'XCFRAMEWORK_ASSEMBLY_ONLY',
                   'complete_rime_build': False, 'link_smoke': 'NOT_RUN',
@@ -179,12 +173,11 @@ class FrameworkAssembly:
             require(self.command(['xcodebuild', '-version']).splitlines() ==
                     ['Xcode ' + tc['xcode_version'], 'Build version ' + tc['xcode_build']],
                     'Selected Xcode changed')
-            for sdk in ('iphoneos', 'iphonesimulator'):
-                require(self.command(['xcrun', '--sdk', sdk, '--show-sdk-version']) == '15.5',
-                        'Selected SDK changed')
+            require(self.command(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version']) == tc['iphoneos_sdk'],
+                    'Selected device SDK changed')
             for name in FRAMEWORKS:
                 staged = {}
-                for sid in ('ios-arm64', 'ios-arm64-simulator', 'ios-x86_64-simulator'):
+                for sid in ('ios-arm64',):
                     lib, headers, hdr = checked[sid][name]
                     require(digest(lib) == provenance[sid][name]['sha256'] and tree(headers) == hdr,
                             'Inputs changed after validation')
@@ -193,18 +186,11 @@ class FrameworkAssembly:
                     shutil.copyfile(lib, dst / archive_name(name))
                     shutil.copytree(headers, dst / 'Headers')
                     staged[sid] = dst
-                merged = self.work / 'merged' / name / archive_name(name)
-                merged.parent.mkdir(parents=True)
-                self.command(['xcrun', 'lipo', '-create',
-                    staged['ios-arm64-simulator'] / archive_name(name),
-                    staged['ios-x86_64-simulator'] / archive_name(name), '-output', merged])
-                check_archive(merged, {'arm64', 'x86_64'}, 7, self.lock, name, fat=True)
                 xc = self.work / 'Frameworks' / (name + '.xcframework')
                 require(not xc.exists() and not xc.is_symlink(), 'Refusing existing framework')
                 self.command(['xcodebuild', '-create-xcframework',
                     '-library', staged['ios-arm64'] / archive_name(name),
                     '-headers', staged['ios-arm64'] / 'Headers',
-                    '-library', merged, '-headers', staged['ios-arm64-simulator'] / 'Headers',
                     '-output', xc])
                 tree(xc)  # Reject symlinks/special files before any output reads.
                 expected_files = {'Info.plist'}
@@ -214,14 +200,12 @@ class FrameworkAssembly:
                             for s in info.get('AvailableLibraries', [])),
                         'Unexpected Info.plist HeadersPath')
                 # Verify the real framework including headers, not a projection.
-                for ident, sid in (('ios-arm64', 'ios-arm64'),
-                                   (SIM, 'ios-arm64-simulator')):
+                for ident, sid in (('ios-arm64', 'ios-arm64'),):
                     expected = checked[sid][name][2]
                     require(tree(xc / ident / 'Headers') == expected, 'Output headers changed')
                     expected_files.update(ident + '/Headers/' + f for f in expected)
                     expected_files.add(ident + '/' + archive_name(name))
-                    source_lib = (staged['ios-arm64'] / archive_name(name)
-                                  if ident == 'ios-arm64' else merged)
+                    source_lib = staged['ios-arm64'] / archive_name(name)
                     require(digest(xc / ident / archive_name(name)) == digest(source_lib),
                             'XCFramework archive differs from assembly input')
                 require(set(inventory(xc)) == expected_files, 'Unexpected framework output files')

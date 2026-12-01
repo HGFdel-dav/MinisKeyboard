@@ -37,7 +37,7 @@ class CompleteTests(unittest.TestCase):
                 outer.order.append('links')
                 if outer.failure=='links':raise Failure('link failure')
                 links={e+'/'+s['id']:'PASS' for e in outer.lock['engines'] for s in outer.lock['slices']}
-                return {'status':'SIX_LINK_SMOKES_PASS','link_smoke':links,
+                return {'status':'DUAL_ENGINE_LINK_SMOKES_PASS','link_smoke':links,
                         'images':{n:{'sha256':'0'*64,'bytes':100} for n in links}}
         class Support:
             def __init__(self,lock,cache,work,*args):self.work=work

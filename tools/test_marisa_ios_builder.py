@@ -43,12 +43,12 @@ class MarisaTests(unittest.TestCase):
              patch('marisa_ios.extract_source', side_effect=self.extract):
             return b.run('fake-lock')
 
-    def test_three_slices_install_headers_without_native_flags(self):
+    def test_device_slice_installs_headers_without_native_flags(self):
         b = self.builder()
         receipt = self.run_fake(b)
         self.assertEqual(receipt['status'], 'MARISA_IOS_SLICES_BUILT')
-        self.assertEqual(len(receipt['libraries']), 3)
-        self.assertEqual(len(self.calls), 26)
+        self.assertEqual(len(receipt['libraries']), 1)
+        self.assertEqual(len(self.calls), 10)
         for command in [c for c in self.calls if '-S' in c]:
             self.assertIn('-DENABLE_TOOLS=OFF', command)
             self.assertIn('-DENABLE_NATIVE_CODE=OFF', command)
@@ -56,7 +56,7 @@ class MarisaTests(unittest.TestCase):
         self.assertFalse(receipt['complete_rime_build'])
 
     def test_each_command_failure_stops_and_preserves_receipt(self):
-        for n in range(1, 27):
+        for n in range(1, 11):
             with self.subTest(command=n):
                 self.calls = []; self.fail_at = n
                 b = self.builder('failure-%d' % n)

@@ -110,8 +110,8 @@ def check_framework(root, name, lock, require_headers=False):
         info = plistlib.load(f)
     require(info.get('XCFrameworkFormatVersion') == '1.0', 'Unknown XCFramework format')
     slices = info.get('AvailableLibraries', [])
-    require(len(slices) == 2, 'Require device and combined simulator slices: ' + name)
-    expected = {'ios-arm64': ({'arm64'}, 2, None), 'ios-arm64_x86_64-simulator': ({'arm64', 'x86_64'}, 7, 'simulator')}
+    require(len(slices) == 1, 'Require the single device slice: ' + name)
+    expected = {'ios-arm64': ({'arm64'}, 2, None)}
     seen, report, valid_files = set(), {}, {'Info.plist'}
     for s in slices:
         ident = s['LibraryIdentifier']
@@ -143,7 +143,9 @@ def check_framework(root, name, lock, require_headers=False):
                 require('_RimeReplaceInput' not in syms, 'Engine archive duplicates application-owned _RimeReplaceInput')
                 require(all(any(x in sym for sym in syms) for x in lock['abi_contract']['required_module_symbols']), 'Static Lua/default module linkage is missing')
             counts[arch] = len(subset)
-        report[ident] = {'objects_per_arch': counts, 'sdk': '15.5', 'minimum': '15.0'}
+        report[ident] = {'objects_per_arch': counts,
+                         'sdk': lock['toolchain']['iphoneos_sdk'],
+                         'minimum': lock['toolchain']['deployment_target']}
     actual = {p.relative_to(xc).as_posix() for p in xc.rglob('*') if p.is_file()}
     require(actual == valid_files, 'Unexpected files in framework: ' + name)
     return report
@@ -235,10 +237,7 @@ def verify_artifact(root, lock, lock_sha, project):
     for name in lock['frameworks']:
         expected_headers = headers_receipt[name]
         require(set(expected_headers) == {s['id'] for s in lock['slices']}, 'Missing header slice provenance')
-        require(expected_headers['ios-arm64-simulator'] == expected_headers['ios-x86_64-simulator'],
-                'Simulator headers diverged')
-        for ident, sid in (('ios-arm64','ios-arm64'),
-                           ('ios-arm64_x86_64-simulator','ios-arm64-simulator')):
+        for ident, sid in (('ios-arm64','ios-arm64'),):
             require(inventory(framework_dir / (name+'.xcframework') / ident / 'Headers') == expected_headers[sid]
                     and expected_headers[sid], 'Final public headers changed: '+name)
     licenses = receipt.get('licenses', {})

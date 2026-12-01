@@ -21,8 +21,8 @@ class LeafTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.cache = self.root / 'cache'; self.cache.mkdir()
         self.lock = {'source_date_epoch': 1700000000,
-                     'toolchain': {'xcode_version': '13.4.1', 'xcode_build': '13F100',
-                                   'cmake_version': '3.25.3', 'macosx_sdk': '12.3',
+                     'toolchain': {'xcode_version': '16.4', 'xcode_build': '16F6',
+                                   'cmake_version': '3.31.5', 'macosx_sdk': '15.5',
                                    'deployment_target': '15.0', 'iphoneos_sdk': '15.5', 'iphonesimulator_sdk': '15.5'},
                      'slices': [{'id': i, 'sdk': sdk, 'arch': arch} for i, sdk, arch in EXPECTED_SLICES],
                      'sources': [{'id': s, 'sha256': '0'*64} for s in RECIPES]}
@@ -48,9 +48,9 @@ class LeafTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 7, '', 'synthetic compiler failure')
         out = ''
         if argv == ['xcodebuild', '-version']:
-            out = 'Xcode 13.4.1\nBuild version 13F100'
+            out = 'Xcode 16.4\nBuild version 16F6'
         if argv == ['cmake', '--version']:
-            out = 'cmake version 3.25.3'
+            out = 'cmake version 3.31.5'
         if '-DCMAKE_OSX_ARCHITECTURES=arm64' in argv:
             self.current_arch = 'arm64'
         if '-DCMAKE_OSX_ARCHITECTURES=x86_64' in argv:
@@ -88,17 +88,17 @@ class LeafTests(unittest.TestCase):
              patch('ios_leaf.extract_source', side_effect=self.extract):
             return b.run('lock-test-only')
 
-    def test_twelve_slice_products_real_control_flow_fake_tools(self):
+    def test_device_products_real_control_flow_fake_tools(self):
         b = self.builder(); receipt = self.run_fake(b)
-        self.assertEqual(len(receipt['libraries']), 12)
+        self.assertEqual(len(receipt['libraries']), 4)
         self.assertFalse(receipt['complete_rime_build'])
         self.assertEqual(receipt['frameworks_generated'], 0)
         self.assertEqual(receipt['status'], 'PARTIAL_IOS_LEAF_BUILD_PASS')
         self.assertEqual(receipt['final_macho_platform_validation'], 'NOT_RUN')
         self.assertEqual(receipt['engines'], 'NOT_BUILT')
-        self.assertEqual(len(self.calls), 62)
+        self.assertEqual(len(self.calls), 22)
         configs = [x for x in self.calls if '-S' in x]
-        self.assertEqual(len(configs),12)
+        self.assertEqual(len(configs),4)
         for cmd in configs:
             self.assertIn('-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY', cmd)
             self.assertIn('-DFETCHCONTENT_FULLY_DISCONNECTED=ON', cmd)
@@ -129,8 +129,8 @@ class LeafTests(unittest.TestCase):
         self.assertEqual(json.loads((b.work/'RESULT.json').read_text())['status'],'FAIL')
 
     def test_each_command_failure_preserves_partial_evidence(self):
-        # Inject failure into every command of the 12-library production flow.
-        for index in range(1, 63):
+        # Inject failure into every command of the four-library device flow.
+        for index in range(1, 23):
             with self.subTest(command=index):
                 self.calls = []; self.fail_at = index
                 b = self.builder('failure-%d' % index)

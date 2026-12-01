@@ -57,20 +57,19 @@ class BoostTests(unittest.TestCase):
     def test_all_slices_and_real_compatibility_compile_command(self):
         b=self.builder(); r=self.run_fake(b)
         self.assertEqual(r['status'],'BOOST_IOS_SLICES_BUILT')
-        self.assertEqual(len(r['libraries']),15)
+        self.assertEqual(len(r['libraries']),5)
         self.assertFalse(r['complete_rime_build'])
-        self.assertEqual(len(self.calls),35)
+        self.assertEqual(len(self.calls),13)
         for cmd in (c for c in self.calls if c[0].endswith('/b2')):
             self.assertIn('--ignore-site-config',cmd)
             self.assertIn('boost.locale.icu=off',cmd)
             self.assertIn('--layout=system',cmd)
             self.assertNotIn('--with-system',cmd)
         targets=[c[c.index('-target')+1] for c in self.calls if '-c' in c]
-        self.assertEqual(set(targets),{'arm64-apple-ios15.0','arm64-apple-ios15.0-simulator',
-                                     'x86_64-apple-ios15.0-simulator'})
+        self.assertEqual(set(targets),{'arm64-apple-ios15.0'})
 
     def test_each_command_failure_records_and_stops(self):
-        for n in range(1,36):
+        for n in range(1,14):
             with self.subTest(command=n):
                 self.calls=[]; self.fail_at=n
                 b=self.builder('failure-'+str(n))

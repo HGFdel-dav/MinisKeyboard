@@ -69,8 +69,8 @@ class OpenCCTests(unittest.TestCase):
     def test_normal_only_library_target_no_install_or_data_execution(self):
         b = self.builder(); result = self.run_fake(b)
         self.assertEqual(result['status'], 'OPENCC_IOS_SLICES_BUILT')
-        self.assertEqual(len(result['libraries']), 3)
-        self.assertEqual(len(self.calls), 26)
+        self.assertEqual(len(result['libraries']), 1)
+        self.assertEqual(len(self.calls), 10)
         for c in self.calls:
             self.assertNotIn('--install', c)
             if '--build' in c: self.assertEqual(c[c.index('--target')+1], 'libopencc')
@@ -80,7 +80,7 @@ class OpenCCTests(unittest.TestCase):
         self.assertFalse(result['complete_rime_build'])
 
     def test_each_command_failure_is_recorded(self):
-        for n in range(1, 27):
+        for n in range(1, 11):
             with self.subTest(command=n):
                 self.calls = []; self.fail_at = n
                 b = self.builder('fail-%d' % n)

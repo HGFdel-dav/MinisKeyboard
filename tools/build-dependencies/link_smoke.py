@@ -91,8 +91,8 @@ class LinkSmokeBuilder(IOSLeafBuilder):
                     report['images'][engine+'/'+sid]=check_link_image(image,arch,platform,self.lock)
                     report['link_smoke'][engine+'/'+sid]='PASS'
                     write_json(self.work/'RESULT.json',report)
-            require(len(report['link_smoke'])==6,'Incomplete dual-engine link-smokes')
-            report['status']='SIX_LINK_SMOKES_PASS'
+            require(len(report['link_smoke'])==2,'Incomplete dual-engine link-smokes')
+            report['status']='DUAL_ENGINE_LINK_SMOKES_PASS'
             return report
         except BaseException as exc:
             report.update(status='FAIL',error=type(exc).__name__+': '+str(exc));raise

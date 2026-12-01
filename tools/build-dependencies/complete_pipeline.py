@@ -65,7 +65,7 @@ class CompleteDependencyBuilder(IOSLeafBuilder):
                 for name,item in items.items()} for sid,items in frameworks['steps']['assembly']['inputs'].items()}
             links=LinkSmokeBuilder(self.lock,cache,self.work/'links',self.toolchain,
                 self.api,self.runner).run(lock_sha,inputs,project)
-            require(links['status']=='SIX_LINK_SMOKES_PASS','Real link-smokes incomplete')
+            require(links['status']=='DUAL_ENGINE_LINK_SMOKES_PASS','Real link-smokes incomplete')
             result['steps']['links']=links;save()
             support=HostSupportBuilder(self.lock,cache,self.work/'host-support',
                 self.toolchain,self.api,self.runner).run(lock_sha,create_support,project)
