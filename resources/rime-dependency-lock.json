@@ -145,19 +145,6 @@
       ]
     },
     {
-      "id": "librimekit-sbxlm",
-      "repository": "https://github.com/sbxlmdsl/LibrimeKit",
-      "ref": "27ed3c23e35719dff66c053156dbe7e9f0caca25",
-      "url": "https://codeload.github.com/sbxlmdsl/LibrimeKit/tar.gz/27ed3c23e35719dff66c053156dbe7e9f0caca25",
-      "sha256": "bb00c1f30da9e28e7fe2375a134330f1e0be69a225a80e69a15ddca6cc69b303",
-      "bytes": 19433,
-      "root": "LibrimeKit-27ed3c23e35719dff66c053156dbe7e9f0caca25",
-      "unpacked_limit": 100000000,
-      "license_paths": [
-        "LICENSE"
-      ]
-    },
-    {
       "id": "lua",
       "repository": "https://www.lua.org/ftp/lua-5.4.4.tar.gz",
       "ref": "5.4.4",

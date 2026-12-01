@@ -22,7 +22,7 @@ class DependencyGuards(unittest.TestCase):
         self.lock = dep.load_lock()
 
     def test_pinned_lock(self):
-        self.assertEqual(len(self.lock['sources']), 16)
+        self.assertEqual(len(self.lock['sources']), 15)
         self.assertEqual(self.lock['engines']['librime']['version'], '1.18.0')
         self.assertEqual(self.lock['engines']['librime-sbxlm']['source'], 'rime-sbxlm')
         adaptation = self.lock['engines']['librime-sbxlm']['adaptation']
