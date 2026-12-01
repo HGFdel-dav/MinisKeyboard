@@ -117,7 +117,17 @@ class RimeIOSBuilder(IOSLeafBuilder):
                     require((lua_src/'lua.h').is_file(), 'Locked Lua layout changed')
                     for p in lua_src.iterdir():
                         if p.is_file() and p.suffix in ('.c','.h') and p.name not in ('lua.c','luac.c'):
-                            shutil.copyfile(p,lua_dest/p.name)
+                            text=p.read_text(encoding='utf-8')
+                            if p.name=='loslib.c':
+                                # iOS marks system() unavailable; Lua 5.4.4 calls it
+                                # unconditionally in os.execute. Disable that call
+                                # explicitly instead of letting the build fail.
+                                marker='stat = system(cmd);'
+                                require(text.count(marker)==1,
+                                        'Locked Lua loslib.c changed; iOS adaptation cannot be applied')
+                                text=text.replace(marker,
+                                    'stat = -1; /* system() is unavailable on iOS: os.execute disabled */')
+                            (lua_dest/p.name).write_text(text,encoding='utf-8')
                     self.wrapper(root,values)
                     build=self.work/'build'/engine/sid
                     sdk_root=self.command(['xcrun','--sdk',sdk,'--show-sdk-path'])
