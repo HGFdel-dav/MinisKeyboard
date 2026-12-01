@@ -21,7 +21,7 @@ jobs:
 
       - name: Restore previously built Rime frameworks
         id: rime-built
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             Frameworks
@@ -91,6 +91,15 @@ jobs:
           test -s Resources/SharedSupport/SharedSupport.zip || {
             echo "::error::Required Rime SharedSupport.zip is missing"; exit 1;
           }
+
+      - name: Save built Rime frameworks
+        if: steps.rime-built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Frameworks
+            Resources/SharedSupport/SharedSupport.zip
+          key: minis-rime-built-v1-${{ runner.arch }}-${{ hashFiles('resources/rime-dependency-lock.json', 'tools/build-dependencies/**/*.py', 'tools/stage_rime_dependencies.py') }}
 
       - name: Resolve pinned CocoaPods
         run: |
