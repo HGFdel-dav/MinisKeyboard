@@ -94,8 +94,11 @@ jobs:
 
       - name: Resolve pinned CocoaPods
         run: |
-          sudo gem install cocoapods -v 1.17.0 --no-document
-          pod install --deployment --no-repo-update
+          sudo gem install cocoapods -v 1.16.2 --no-document
+          # The runner ships a newer CocoaPods; select the lockfile's exact
+          # version explicitly so deployment mode compares like with like.
+          pod _1.16.2_ --version | grep -qx '1.16.2'
+          pod _1.16.2_ install --deployment --no-repo-update
 
       - name: Run static and source-contract checks
         run: |
