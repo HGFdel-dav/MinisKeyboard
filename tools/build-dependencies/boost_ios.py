@@ -71,6 +71,11 @@ class BoostIOSBuilder(IOSLeafBuilder):
                 config.write_text('using darwin : minis : ' + jam_quote(cxx) + ' :\n'
                     ' <compileflags>' + jam_quote('-target ' + target) + '\n'
                     ' <compileflags>' + jam_quote('-isysroot ' + jam_quote(root)) + '\n'
+                    # Link-time target/sysroot are required: Boost.Locale probes
+                    # iconv with a link test, and without these it reports "no
+                    # iconv" even though the pinned SDK ships iconv.h/libiconv.
+                    ' <linkflags>' + jam_quote('-target ' + target) + '\n'
+                    ' <linkflags>' + jam_quote('-isysroot ' + jam_quote(root)) + '\n'
                     ' ;\n')
                 stage = self.work/'install'/s['id']
                 stage.mkdir(parents=True)
