@@ -18,7 +18,13 @@ RECIPES = {
     'glog': ('libglog.a', ['BUILD_TESTING=OFF', 'WITH_GFLAGS=OFF',
                           'WITH_GTEST=OFF', 'WITH_UNWIND=OFF']),
     'leveldb': ('libleveldb.a', ['LEVELDB_BUILD_TESTS=OFF',
-                               'LEVELDB_BUILD_BENCHMARKS=OFF', 'LEVELDB_INSTALL=ON']),
+                               'LEVELDB_BUILD_BENCHMARKS=OFF', 'LEVELDB_INSTALL=ON',
+                               # Cross-compilation try_compile cannot link, so
+                               # check_library_exists() reports false positives
+                               # (crc32c lacks headers and the build dies). Pin
+                               # the bundled implementations explicitly.
+                               'HAVE_CRC32C=OFF', 'HAVE_SNAPPY=OFF',
+                               'HAVE_ZSTD=OFF', 'HAVE_TCMALLOC=OFF']),
     'yaml-cpp': ('libyaml-cpp.a', ['YAML_CPP_BUILD_TESTS=OFF',
         'YAML_CPP_BUILD_TOOLS=OFF', 'YAML_BUILD_SHARED_LIBS=OFF',
         'YAML_CPP_INSTALL=ON', 'YAML_CPP_FORMAT_SOURCE=OFF']),
