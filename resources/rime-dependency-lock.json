@@ -1,0 +1,437 @@
+{
+  "format": 1,
+  "status": "SOURCE_LOCKED_BOTH_SOURCE_API_MATCHED_BUILD_NOT_RUN",
+  "source_date_epoch": 1701347218,
+  "toolchain": {
+    "xcode_version": "13.4.1",
+    "xcode_build": "13F100",
+    "cmake_version": "3.25.3",
+    "iphoneos_sdk": "15.5",
+    "iphonesimulator_sdk": "15.5",
+    "macosx_sdk": "12.3",
+    "deployment_target": "15.0",
+    "python_minimum": "3.9"
+  },
+  "slices": [
+    {
+      "id": "ios-arm64",
+      "sdk": "iphoneos",
+      "arch": "arm64",
+      "platform": 2
+    },
+    {
+      "id": "ios-arm64-simulator",
+      "sdk": "iphonesimulator",
+      "arch": "arm64",
+      "platform": 7
+    },
+    {
+      "id": "ios-x86_64-simulator",
+      "sdk": "iphonesimulator",
+      "arch": "x86_64",
+      "platform": 7
+    }
+  ],
+  "frameworks": [
+    "librime",
+    "librime-sbxlm",
+    "boost_atomic",
+    "boost_filesystem",
+    "boost_regex",
+    "boost_system",
+    "boost_locale",
+    "libglog",
+    "libleveldb",
+    "libmarisa",
+    "libopencc",
+    "libyaml-cpp"
+  ],
+  "engines": {
+    "librime": {
+      "source": "rime",
+      "version": "1.18.0",
+      "api": "official-rime-api-1.18.0",
+      "logging": "bundled-spdlog",
+      "lua_plugin": "lua-plugin",
+      "lua": "lua",
+      "status": "SOURCE_API_COMPATIBLE_BUILD_NOT_RUN"
+    },
+    "librime-sbxlm": {
+      "source": "rime-sbxlm",
+      "version": "1.18.0-sbxlm-migrated",
+      "api": "official-rime-api-1.18.0-with-reviewed-sbxlm-delta",
+      "logging": "bundled-spdlog",
+      "lua_plugin": "lua-plugin",
+      "lua": "lua",
+      "adaptation": {
+        "base_source": "rime",
+        "root": "vendor/rime-sbxlm-1.18",
+        "manifest_sha256": "89a9e420ab20bbfd6b91f340df3e4e9bfd067276f288b93dae78c4911b9f50a1"
+      },
+      "status": "SOURCE_MIGRATED_SOURCE_API_MATCHED_BUILD_NOT_RUN"
+    }
+  },
+  "sources": [
+    {
+      "id": "boost",
+      "repository": "https://github.com/boostorg/boost",
+      "ref": "1.91.0",
+      "url": "https://archives.boost.io/release/1.91.0/source/boost_1_91_0.tar.bz2",
+      "sha256": "de5e6b0e4913395c6bdfa90537febd9028ea4c0735d2cdb0cd9b45d5f51264f5",
+      "bytes": 204579466,
+      "root": "boost_1_91_0",
+      "unpacked_limit": 1000000000,
+      "license_paths": [
+        "LICENSE_1_0.txt"
+      ]
+    },
+    {
+      "id": "boost-iosx",
+      "repository": "https://github.com/imfuxiao/boost-iosx",
+      "ref": "9f2875efdd7990c25c02fb43c834e7017dd53cd8",
+      "url": "https://codeload.github.com/imfuxiao/boost-iosx/tar.gz/9f2875efdd7990c25c02fb43c834e7017dd53cd8",
+      "sha256": "9996ba71a362c6ea1d4e67b94a1318e19a0ff8edd5b53fa9c6882b0d8ec9edea",
+      "bytes": 13098,
+      "root": "boost-iosx-9f2875efdd7990c25c02fb43c834e7017dd53cd8",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "emoji",
+      "repository": "https://github.com/rime/rime-emoji",
+      "ref": "8d4e93e1f632ae508834aba651dcdf824561f1ad",
+      "url": "https://codeload.github.com/rime/rime-emoji/tar.gz/8d4e93e1f632ae508834aba651dcdf824561f1ad",
+      "sha256": "622ad098d1ec026c2b477971ddc485bd5424a73125dec06cd9e3164224cec19f",
+      "bytes": 50347,
+      "root": "rime-emoji-8d4e93e1f632ae508834aba651dcdf824561f1ad",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "essay",
+      "repository": "https://github.com/rime/rime-essay",
+      "ref": "d95eeae056df429ecf993038c325a216f0b28c5b",
+      "url": "https://codeload.github.com/rime/rime-essay/tar.gz/d95eeae056df429ecf993038c325a216f0b28c5b",
+      "sha256": "19a0f5ec89cf751daecf06d703a9019769382d53706b987f1fd9fed9abfe3575",
+      "bytes": 2577357,
+      "root": "rime-essay-d95eeae056df429ecf993038c325a216f0b28c5b",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "glog",
+      "repository": "https://github.com/google/glog",
+      "ref": "b33e3bad4c46c8a6345525fd822af355e5ef9446",
+      "url": "https://codeload.github.com/google/glog/tar.gz/b33e3bad4c46c8a6345525fd822af355e5ef9446",
+      "sha256": "a4cd355a2cfed97becab504a177839c9067901900434e91bc375e292d92206f7",
+      "bytes": 193526,
+      "root": "glog-b33e3bad4c46c8a6345525fd822af355e5ef9446",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "leveldb",
+      "repository": "https://github.com/google/leveldb",
+      "ref": "bb74ef739973a70ca9f0d90788a1da89b788c0ad",
+      "url": "https://codeload.github.com/google/leveldb/tar.gz/bb74ef739973a70ca9f0d90788a1da89b788c0ad",
+      "sha256": "fa5cad533bef27fb0d693c10fe14b40c4b920813340d7c8aeccfa17c4fd2a73d",
+      "bytes": 245522,
+      "root": "leveldb-bb74ef739973a70ca9f0d90788a1da89b788c0ad",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "librimekit-sbxlm",
+      "repository": "https://github.com/sbxlmdsl/LibrimeKit",
+      "ref": "27ed3c23e35719dff66c053156dbe7e9f0caca25",
+      "url": "https://codeload.github.com/sbxlmdsl/LibrimeKit/tar.gz/27ed3c23e35719dff66c053156dbe7e9f0caca25",
+      "sha256": "bb00c1f30da9e28e7fe2375a134330f1e0be69a225a80e69a15ddca6cc69b303",
+      "bytes": 19433,
+      "root": "LibrimeKit-27ed3c23e35719dff66c053156dbe7e9f0caca25",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua",
+      "repository": "https://www.lua.org/ftp/lua-5.4.4.tar.gz",
+      "ref": "5.4.4",
+      "url": "https://www.lua.org/ftp/lua-5.4.4.tar.gz",
+      "sha256": "164c7849653b80ae67bec4b7473b884bf5cc8d2dca05653475ec2ed27b9ebf61",
+      "bytes": 360876,
+      "root": "lua-5.4.4",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "doc/readme.html"
+      ]
+    },
+    {
+      "id": "lua-plugin",
+      "repository": "https://github.com/imfuxiao/librime-lua",
+      "ref": "adf79436f0ca52859884d97a64e71e2cd8714505",
+      "url": "https://codeload.github.com/imfuxiao/librime-lua/tar.gz/adf79436f0ca52859884d97a64e71e2cd8714505",
+      "sha256": "6d11b8ac8987da5ad87f1682cdd7726658341a17dd26be1b9e04d35052bd8585",
+      "bytes": 36973,
+      "root": "librime-lua-adf79436f0ca52859884d97a64e71e2cd8714505",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "marisa",
+      "repository": "https://github.com/s-yata/marisa-trie",
+      "ref": "3e87d53b78e15f2f43783d5e376561a8c9722051",
+      "url": "https://codeload.github.com/s-yata/marisa-trie/tar.gz/3e87d53b78e15f2f43783d5e376561a8c9722051",
+      "sha256": "c24516edc43be8049ef4e23e50a574d4670036fe3595c49c0f01d4d87ce58f57",
+      "bytes": 212943,
+      "root": "marisa-trie-3e87d53b78e15f2f43783d5e376561a8c9722051",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "COPYING.md"
+      ]
+    },
+    {
+      "id": "opencc",
+      "repository": "https://github.com/BYVoid/OpenCC",
+      "ref": "025f371dc76b598d77384fbdab90c937471844d8",
+      "url": "https://codeload.github.com/BYVoid/OpenCC/tar.gz/025f371dc76b598d77384fbdab90c937471844d8",
+      "sha256": "8b27931630abab1136b7c3ee920e4a95e78cb84a3cab4670198172bc82104844",
+      "bytes": 11845458,
+      "root": "OpenCC-025f371dc76b598d77384fbdab90c937471844d8",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "prelude",
+      "repository": "https://github.com/rime/rime-prelude",
+      "ref": "082425ea0684bca36474415d4a0e8db9b016487e",
+      "url": "https://codeload.github.com/rime/rime-prelude/tar.gz/082425ea0684bca36474415d4a0e8db9b016487e",
+      "sha256": "66239ba4745d54471e5ce5540b45e86ec663ff5dba004cb23c95531a3bdec00f",
+      "bytes": 18436,
+      "root": "rime-prelude-082425ea0684bca36474415d4a0e8db9b016487e",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "rime",
+      "repository": "https://github.com/rime/librime",
+      "ref": "492eec0fb6201fa0cf07fe0efd817398392525aa",
+      "url": "https://codeload.github.com/rime/librime/tar.gz/492eec0fb6201fa0cf07fe0efd817398392525aa",
+      "sha256": "bdc91472bcfe679168ede9d0e10ce4fb2ab74af4499b6b6ce0488dd0bcaa1ec1",
+      "bytes": 2750243,
+      "version": "1.18.0",
+      "root": "librime-492eec0fb6201fa0cf07fe0efd817398392525aa",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "rime-sbxlm",
+      "repository": "https://github.com/sbxlmdsl/librime",
+      "ref": "2e5e293fedbbf7b7e04fbf75e1c2824eeca42dd0",
+      "url": "https://codeload.github.com/sbxlmdsl/librime/tar.gz/2e5e293fedbbf7b7e04fbf75e1c2824eeca42dd0",
+      "sha256": "8c39dfe3cc2506b31ed6fa84dc92b2db2a99c036d65197e4db17267a23d3b13c",
+      "bytes": 2641816,
+      "version": "1.9.0-fork",
+      "root": "librime-2e5e293fedbbf7b7e04fbf75e1c2824eeca42dd0",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "spdlog",
+      "repository": "https://github.com/gabime/spdlog",
+      "ref": "79524ddd08a4ec981b7fea76afd08ee05f83755d",
+      "url": "https://codeload.github.com/gabime/spdlog/tar.gz/79524ddd08a4ec981b7fea76afd08ee05f83755d",
+      "sha256": "c6dee844e35a54cc80e3ab76aae2310763e0b49c7397549dfa4d4657d9737138",
+      "bytes": 281845,
+      "root": "spdlog-79524ddd08a4ec981b7fea76afd08ee05f83755d",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "yaml-cpp",
+      "repository": "https://github.com/jbeder/yaml-cpp",
+      "ref": "56e3bb550c91fd7005566f19c079cb7a503223cf",
+      "url": "https://codeload.github.com/jbeder/yaml-cpp/tar.gz/56e3bb550c91fd7005566f19c079cb7a503223cf",
+      "sha256": "b8e01ea231a96d6984b0795f225281d1e9989f40ccd589568a051450f41e9151",
+      "bytes": 1057032,
+      "root": "yaml-cpp-56e3bb550c91fd7005566f19c079cb7a503223cf",
+      "unpacked_limit": 100000000,
+      "license_paths": [
+        "LICENSE"
+      ]
+    }
+  ],
+  "abi_contract": {
+    "header": "Packages/RimeKit/Sources/C/rime_api.h",
+    "levers_header": "Packages/RimeKit/Sources/C/rime_levers_api.h",
+    "consumer_bridge": "Packages/RimeKit/Sources/ObjC/irime_api.m",
+    "project_files": {
+      "Packages/RimeKit/Sources/C/rime_api.h": "b1cedf40b20ebf45cc5ce7758c5e5301c4b381e8d3fa598b5dd757b563e879aa",
+      "Packages/RimeKit/Sources/C/rime_levers_api.h": "050f56d8fae364979de6e295d954b654cc43822e716b64da39c4c0a099386154",
+      "Packages/RimeKit/Sources/ObjC/irime_api.m": "6890d9fd8bb93c995baebb5aed1cf192471267da053285a915de312accb963d4",
+      "Packages/RimeKit/Sources/C/rime_input_compat.h": "12cde167329f837de18ecbf76a27f77fb565bef5f8d0d9b734de2136d2af4784",
+      "Packages/RimeKit/Sources/ObjC/rime_input_compat.c": "66d4fdb08fc7396bc4fbe3418585f35529160f85294195ebfdbb561e7b14f9a6"
+    },
+    "required_c_symbols": [
+      "RimeFindModule",
+      "RimeRegisterModule",
+      "rime_get_api"
+    ],
+    "required_api_slots": [
+      "candidate_list_begin",
+      "candidate_list_end",
+      "candidate_list_from_index",
+      "candidate_list_next",
+      "cleanup_all_sessions",
+      "clear_composition",
+      "commit_composition",
+      "config_begin_list",
+      "config_begin_map",
+      "config_close",
+      "config_end",
+      "config_get_bool",
+      "config_get_cstring",
+      "config_get_double",
+      "config_get_int",
+      "config_next",
+      "config_open",
+      "config_set_int",
+      "create_session",
+      "delete_candidate",
+      "deploy",
+      "deploy_config_file",
+      "deployer_initialize",
+      "destroy_session",
+      "finalize",
+      "find_module",
+      "find_session",
+      "free_commit",
+      "free_context",
+      "free_schema_list",
+      "free_status",
+      "get_caret_pos",
+      "get_commit",
+      "get_context",
+      "get_input",
+      "get_option",
+      "get_schema_list",
+      "get_state_label_abbreviated",
+      "get_status",
+      "get_version",
+      "initialize",
+      "is_maintenance_mode",
+      "join_maintenance_thread",
+      "prebuild",
+      "process_key",
+      "run_task",
+      "schema_open",
+      "select_candidate",
+      "select_schema",
+      "set_caret_pos",
+      "set_input",
+      "set_notification_handler",
+      "set_option",
+      "setup",
+      "simulate_key_sequence",
+      "start_maintenance",
+      "sync_user_data",
+      "user_config_open"
+    ],
+    "required_levers_slots": [
+      "custom_settings_destroy",
+      "customize_bool",
+      "customize_string",
+      "get_available_schema_list",
+      "get_hotkeys",
+      "get_selected_schema_list",
+      "is_first_run",
+      "load_settings",
+      "save_settings",
+      "schema_list_destroy",
+      "select_schemas",
+      "switcher_settings_init"
+    ],
+    "required_module_symbols": [
+      "rime_require_module_core",
+      "rime_require_module_dict",
+      "rime_require_module_gears",
+      "rime_require_module_levers",
+      "rime_require_module_lua"
+    ],
+    "policy": "Official librime 1.18.0 exact 100-slot RimeApi table equality. Consumer RimeKitObjC calls only extern \"C\" rime_get_api() plus verified RimeApi/RimeLeversApi slots and application-owned RimeReplaceInput; deprecated C++-mangled global Rime* functions are forbidden. Legacy sbxlm 1.9.0 fork stays blocked until adapted."
+  },
+  "shared_support": {
+    "sources": [
+      "prelude",
+      "essay",
+      "emoji",
+      "opencc"
+    ],
+    "local_inputs": {
+      "Resources/SharedSupport/hamster.yaml": "e19ab72107927e5a125489c9bc44aa5101565b43413c753bc1d4fa68d8a568b2"
+    },
+    "default_schema_list": [],
+    "expected_opencc_ocd2": [
+      "CJK_Compatibility_Ideographs.ocd2",
+      "HKPhrases.ocd2",
+      "HKPhrasesRev.ocd2",
+      "HKVariants.ocd2",
+      "HKVariantsPhrases.ocd2",
+      "HKVariantsRev.ocd2",
+      "HKVariantsRevPhrases.ocd2",
+      "JPShinjitaiCharacters.ocd2",
+      "JPShinjitaiCharactersRev.ocd2",
+      "JPShinjitaiPhrases.ocd2",
+      "STCharacters.ocd2",
+      "STPhrases.ocd2",
+      "STPhrases_GeneratedFromRegionalPhrases.ocd2",
+      "TSCharacters.ocd2",
+      "TSCharactersExt.ocd2",
+      "TSPhrases.ocd2",
+      "TWPhrases.ocd2",
+      "TWPhrasesRev.ocd2",
+      "TWVariants.ocd2",
+      "TWVariantsPhrases.ocd2",
+      "TWVariantsRev.ocd2",
+      "TWVariantsRevPhrases.ocd2"
+    ],
+    "semantics": "BASE SharedSupport is assembled from pinned rime-prelude/rime-essay text plus host-compiled OpenCC assets (22 .ocd2 dicts) and hamster.yaml. It contains no deployed Rime schema; rime-ice.zip remains a separate text scheme archive and is never renamed to SharedSupport.zip. Runtime deploy must run before schema use.",
+    "separate_scheme_archive": {
+      "path": "Resources/SharedSupport/rime-ice.zip",
+      "sha256": "a672e0a88281554bfa828d1eaa03554ec11657ac1cc4e871544ce1184df2b6c6",
+      "source": "https://github.com/iDvel/rime-ice",
+      "ref": "927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6",
+      "status": "TEXT_ONLY_NOT_DEPLOYED"
+    }
+  },
+  "selection_notes": [
+    "Standard engine is pinned exclusively to official rime/librime@492eec0fb6201fa0cf07fe0efd817398392525aa (1.18.0) with its exact runtime submodule commits: leveldb bb74ef739973a70ca9f0d90788a1da89b788c0ad, marisa 3e87d53b78e15f2f43783d5e376561a8c9722051, opencc 025f371dc76b598d77384fbdab90c937471844d8, spdlog 79524ddd08a4ec981b7fea76afd08ee05f83755d, yaml-cpp 56e3bb550c91fd7005566f19c079cb7a503223cf.",
+    "RimeKitObjC (irime_api.m) has been migrated off deprecated global Rime* calls to rime_get_api()->slot with RIME_API_AVAILABLE guards, matching librime 1.18.0 extern \"C\" exports (rime_get_api, RimeRegisterModule, RimeFindModule).",
+    "librime 1.18.0 uses bundled static spdlog for logging; libglog remains in the 12-framework layout only for legacy Package.swift/pbxproj/librime-sbxlm compatibility until Xcode/SPM targets are updated.",
+    "Legacy sbxlm fork remains pinned separately at sbxlmdsl/librime@2e5e293fedbbf7b7e04fbf75e1c2824eeca42dd0 for provenance. The custom engine consumes the exact official 1.18.0 base plus vendor/rime-sbxlm-1.18, with every changed file and original base hash locked by the adaptation manifest. Removing or changing that manifest rejects the source; unadapted 1.9 remains ABI-blocked.",
+    "Boost 1.91.0 (SHA de5e6b0e...) and boost-iosx@9f2875ef... replace the dead gitlink; Lua 5.4.4 and librime-lua@adf79436... replace floating main.",
+    "This lock is source-reproducible, NOT a macOS build or runtime acceptance receipt."
+  ]
+}

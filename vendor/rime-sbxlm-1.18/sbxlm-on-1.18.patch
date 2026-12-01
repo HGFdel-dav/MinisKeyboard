@@ -1,0 +1,3140 @@
+--- a/src/rime/algo/encoder.cc
++++ b/src/rime/algo/encoder.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2013-07-17 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <boost/algorithm/string.hpp>
+ #include <utf8.h>
+ #include <rime/config.h>
+@@ -16,7 +17,7 @@
+ static const int kMaxPhraseLength = 32;
+ 
+ string RawCode::ToString() const {
+-  return strings::join(*this, " ");
++  return boost::join(*this, " ");
+ }
+ 
+ void RawCode::FromString(const string& code_str) {
+@@ -130,6 +131,8 @@
+   }
+   config->GetString("encoder/tail_anchor", &tail_anchor_);
+ 
++  config->GetString("name", &dict_name_);
++
+   loaded_ = !encoding_rules_.empty();
+   return loaded_;
+ }
+@@ -190,7 +193,7 @@
+       }
+       if (current.char_index < 0 && c.char_index < encoded.char_index) {
+         continue;  // 'abc def' ~ '(AaBa)Ya'
+-        // 'abc def' ~ '(AaBa)Aa' is OK
++                   // 'abc def' ~ '(AaBa)Aa' is OK
+       }
+       int start_index = 0;
+       if (c.char_index == encoded.char_index) {
+@@ -210,8 +213,8 @@
+           (current.char_index != previous.char_index ||
+            current.code_index != previous.code_index)) {
+         continue;  // 'abc def' ~ '(AaBb)By', '(AaBb)Zb', '(AaZb)Zy'
+-        // 'abc def' ~ '(AaZb)Zb' is OK
+-        // 'abc def' ~ '(AaZb)Zz' is OK
++                   // 'abc def' ~ '(AaZb)Zb' is OK
++                   // 'abc def' ~ '(AaZb)Zz' is OK
+       }
+       *result += code[c.char_index][c.code_index];
+       previous = current;
+@@ -286,7 +289,34 @@
+     if (Encode(*code, &encoded)) {
+       DLOG(INFO) << "encode '" << phrase << "': "
+                  << "[" << code->ToString() << "] -> [" << encoded << "]";
+-      collector_->CreateEntry(phrase, encoded, value);
++
++      if (code->size() == 2 &&
++          boost::regex_match(dict_name_, boost::regex("^sbf[mxd]$"))) {
++        if (boost::regex_match(
++                (*code)[0],
++                boost::regex("^[qwrtsdfgzxcvbyphjklnm][aeuio].*|.+1$")) &&
++            boost::regex_match(
++                (*code)[1],
++                boost::regex("^[qwrtsdfgzxcvbyphjklnm][aeuio].*|.+1$"))) {
++          return false;
++        }
++        if (boost::regex_match((*code)[0], boost::regex("^.+2$")) &&
++            boost::regex_match((*code)[1], boost::regex("^.+1$"))) {
++          return false;
++        }
++      }
++
++      if (boost::regex_match(dict_name_, boost::regex("^sbjm|sbfx$"))) {
++        collector_->CreateEntry(encoded.substr(3) + " " + phrase,
++                                encoded.substr(0, 3), value);
++      } else if (boost::regex_match(dict_name_,
++                                    boost::regex("^sbf[md]|sbzr|sbxh$"))) {
++        collector_->CreateEntry(encoded.substr(4) + " " + phrase,
++                                encoded.substr(0, 4), value);
++      } else {
++        collector_->CreateEntry(phrase, encoded, value);
++      }
++
+       return true;
+     } else {
+       DLOG(WARNING) << "failed to encode '" << phrase << "': "
+--- a/src/rime/algo/encoder.h
++++ b/src/rime/algo/encoder.h
+@@ -108,6 +108,7 @@
+   vector<TableEncodingRule> encoding_rules_;
+   vector<boost::regex> exclude_patterns_;
+   string tail_anchor_;
++  string dict_name_;
+   // for optimization
+   int max_phrase_length_;
+ };
+--- a/src/rime/composition.cc
++++ b/src/rime/composition.cc
+@@ -37,7 +37,12 @@
+     if (i < size() - 1) {  // converted
+       if (cand) {
+         end = cand->end();
+-        preedit.text += cand->text();
++        size_t pos = cand->text().find_last_of(' ');
++        if (pos != string::npos && cand->text().length() > pos &&
++            !isascii(cand->text()[pos + 1]))
++          preedit.text += cand->text().substr(pos + 1);
++        else
++          preedit.text += cand->text();
+       } else {  // raw input
+         end = at(i).end;
+         if (!at(i).HasTag("phony")) {
+@@ -105,7 +110,12 @@
+   for (const Segment& seg : *this) {
+     if (auto cand = seg.GetSelectedCandidate()) {
+       end = cand->end();
+-      result += cand->text();
++      size_t pos = cand->text().find_last_of(' ');
++      if (pos != string::npos && cand->text().length() > pos &&
++          !isascii(cand->text()[pos + 1]))
++        result += cand->text().substr(pos + 1);
++      else
++        result += cand->text();
+     } else {
+       end = seg.end;
+       if (!seg.HasTag("phony")) {
+--- a/src/rime/context.cc
++++ b/src/rime/context.cc
+@@ -22,6 +22,10 @@
+   commit_notifier_(this);
+   // start over
+   Clear();
++  if (get_option("_is_buffered")) {
++    set_option("is_buffered", false);
++    set_option("_is_buffered", false);
++  }
+   return true;
+ }
+ 
+@@ -54,6 +58,340 @@
+     return false;
+   const auto& menu(composition_.back().menu);
+   return menu && !menu->empty();
++}
++
++// Custom selection conditions must never inspect stale segment/input offsets.
++static bool sbxlm_segment_valid(const Composition& composition,
++                                const string& input, size_t caret) {
++  if (composition.empty() || input.empty() || caret > input.size())
++    return false;
++  const auto& seg = composition.back();
++  return seg.start < input.size() && seg.end >= seg.start &&
++         seg.end <= input.size() && seg.length == seg.end - seg.start;
++}
++
++static bool sbxlm_lower(char ch) { return ch >= 'a' && ch <= 'z'; }
++
++bool Context::HasMore() const {
++  if (composition_.empty())
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  if (seg.length >= 2 && seg.length <= 3 &&
++      string("aeuio\\").find(input_[0]) == string::npos)
++    return false;
++  const auto& menu(seg.menu);
++  return menu && menu->candidate_count() > 1;
++}
++
++bool Context::MorePage() const {
++  if (composition_.empty())
++    return false;
++  const auto& menu(composition_.back().menu);
++  return menu && menu->candidate_count() > 5;
++}
++
++// for sbkz and sbfz
++int Context::CountLength() const {
++  if (composition_.empty())
++    return 0;
++  if (string("aeuio").find(input_[0]) != string::npos)
++    return 0;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  int j = 0;
++  for (int i = seg.start; i < caret_pos_; i++) {
++    if (j == 0) {
++      if (sbxlm_lower(input_[i]) && string("aeuio").find(input_[i]) == string::npos)
++        j++;
++      continue;
++    } else if (j == 1) {
++      j++;
++      continue;
++    } else if (j >= 2) {
++      if (string("aeuio").find(input_[i]) == string::npos)
++        j = 1;
++      else
++        j++;
++      continue;
++    }
++  }
++  return j;
++}
++
++// for sbjz
++int Context::CountLength2() const {
++  if (composition_.empty())
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  int j = 0;
++  for (int i = seg.start; i < caret_pos_; i++) {
++    if (j == 0) {
++      if (sbxlm_lower(input_[i]) && string("aeuio").find(input_[i]) == string::npos)
++        j++;
++      continue;
++    } else if (j >= 1) {
++      if (string("aeuio").find(input_[i]) == string::npos)
++        j = 1;
++      else
++        j++;
++      continue;
++    }
++  }
++  return j;
++}
++
++bool Context::IsFirst() const {
++  if (composition_.empty())
++    return 0;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  if (caret_pos_ > 0 && seg.length == 1 && sbxlm_lower(input_[caret_pos_ - 1]))
++    return 1;
++  else
++    return 0;
++}
++
++bool Context::IsSecond() const {
++  return CountLength() == 2;
++}
++
++bool Context::IsThird() const {
++  return CountLength() == 3;
++}
++
++bool Context::IsFourth() const {
++  return CountLength() == 4;
++}
++
++bool Context::IsFifth() const {
++  return CountLength2() == 5;
++}
++
++bool Context::IsSixth() const {
++  return CountLength2() == 6;
++}
++
++bool Context::IsSelect() const {
++  if (composition_.empty())
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return IsFourth() ||
++         (caret_pos_ > 0 && IsSecond() &&
++          string("_aeuio").find(input_[caret_pos_ - 1]) != string::npos);
++}
++
++bool Context::OkSy() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++
++  if (seg.length >= 2 &&
++      string("aeuio").find(input_[seg.start + 1]) != string::npos) {
++    if (seg.length == 2 && !get_option("popping") &&
++        string("aeuio").find(input_[seg.start]) == string::npos) {
++      return false;
++    }
++    if (seg.length == 3 &&
++        string("aeuio").find(input_[seg.start + 2]) != string::npos) {
++      if (get_option("popping") &&
++          string("aeuio").find(input_[seg.start]) == string::npos)
++        return true;
++      return false;
++    } else if (seg.length >= 4 &&
++               string("aeuio").find(input_[seg.start + 3]) == string::npos) {
++      // if (seg.length == 5 && string("aeuio").find(input_[seg.start + 4]) !=
++      // string::npos) 	return false; else if (seg.length >= 6 &&
++      // string("aeuio").find(input_[seg.start + 5]) == string::npos) {
++      // if
++      //(seg.length == 7 && string("aeuio").find(input_[seg.start + 6]) !=
++      // string::npos) 		return false; 	else if (seg.length >= 8 &&
++      // string("aeuio").find(input_[seg.start + 7]) == string::npos) {
++      // if (seg.length == 9 && string("aeuio").find(input_[seg.start + 8]) !=
++      // string::npos) 			return false; 		else if
++      // (seg.length >= 10 && string("aeuio").find(input_[seg.start + 9]) ==
++      // string::npos) { 			if (seg.length == 11 &&
++      // string("aeuio").find(input_[seg.start + 10]) != string::npos)
++      // return false; 			else if (seg.length >= 10)
++      // return false;
++      //		}
++      //	}
++      //}
++      return true;
++    } else if (seg.length >= 4 && seg.length % 2 == 0 && seg.length < 9 &&
++               string("aeuio").find(input_[seg.start + seg.length - 1]) != string::npos) {
++      // if (string("aeuio").find(input_[seg.length - 2]) != string::npos)
++      //	return true;
++      // return false;
++      return true;
++    } else if (seg.length == 9 &&
++               string("aeuio").find(input_[seg.start + seg.length - 1]) == string::npos) {
++      return false;
++    } else if (seg.length > 9) {
++      return false;
++    }
++    return true;
++  }
++  return false;
++}
++bool Context::OkSys() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return seg.length == 3 &&
++         string("aeuio").find(input_[seg.start + 1]) != string::npos &&
++         string("aeuio").find(input_[seg.start + 2]) == string::npos;
++}
++bool Context::OkSyxs() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return seg.length >= 4 && seg.length <= 5 &&
++         string("aeuio").find(input_[seg.start + 1]) != string::npos &&
++         string("aeuio").find(input_[seg.start + 2]) != string::npos &&
++         string("aeuio").find(input_[seg.start + 3]) == string::npos;
++}
++bool Context::OkSsy() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return seg.length >= 3 &&
++         string("aeuio").find(input_[seg.start + 1]) == string::npos &&
++         string("aeuio").find(input_[seg.start + 2]) != string::npos;
++}
++bool Context::OkSssy() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return seg.length >= 4 &&
++         string("aeuio").find(input_[seg.start + 1]) == string::npos &&
++         string("aeuio").find(input_[seg.start + 2]) == string::npos &&
++         string("aeuio").find(input_[seg.start + 3]) != string::npos;
++}
++bool Context::OkSsss() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return (seg.length == 4 &&
++          string("aeuio").find(input_[seg.start + 1]) == string::npos &&
++          string("aeuio").find(input_[seg.start + 2]) == string::npos &&
++          string("aeuio").find(input_[seg.start + 3]) == string::npos) ||
++         (seg.length >= 6 &&
++          string("aeuio").find(input_[seg.start + 1]) == string::npos &&
++          string("aeuio").find(input_[seg.start + 2]) == string::npos &&
++          string("aeuio").find(input_[seg.start + 3]) == string::npos &&
++          string("aeuio").find(input_[seg.start + 4]) != string::npos &&
++          string("aeuio").find(input_[seg.start + 5]) != string::npos);
++}
++
++bool Context::OkFirst() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return sbxlm_lower(input_[seg.start]) && seg.length == 1 &&
++         string("qwrtsdfgzxcvbyphjklnm").find(input_[seg.start]) !=
++             string::npos;
++}
++
++bool Context::OkSecond() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return sbxlm_lower(input_[seg.start]) && seg.length == 2 &&
++         string("qwrtsdfgzxcvbyphjklnm").find(input_[seg.start + 1]) !=
++             string::npos;
++}
++
++bool Context::OkThird() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return sbxlm_lower(input_[seg.start]) && seg.length == 3 &&
++         sbxlm_lower(input_[seg.start + 2]);
++}
++
++bool Context::OkFourth() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return sbxlm_lower(input_[seg.start]) && seg.length == 4 &&
++         string("aeuio").find(input_[seg.start + 2]) == string::npos &&
++         (sbxlm_lower(input_[seg.start + 3]) ||
++          string("1234567890").find(input_[seg.start + 3]) != string::npos &&
++              get_option("is_enhanced"));
++}
++
++bool Context::OkFifth() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return sbxlm_lower(input_[seg.start]) && seg.length == 5 &&
++         string("aeuio").find(input_[seg.start + 2]) == string::npos &&
++         sbxlm_lower(input_[seg.start + 3]);
++}
++
++bool Context::FourthDigit() const {
++  if (composition_.empty())
++    return false;
++  if (input_.length() > 0 && string("aeuio").find(input_[0]) != string::npos)
++    return false;
++  if (!sbxlm_segment_valid(composition_, input_, caret_pos_))
++    return 0;
++  auto seg = composition_.back();
++  return seg.length == 4 && get_option("is_enhanced") &&
++         string("1234567890").find(input_[seg.start + seg.length - 1]) != string::npos &&
++         string("aeuio").find(input_[seg.start]) == string::npos;
+ }
+ 
+ an<Candidate> Context::GetSelectedCandidate() const {
+@@ -287,6 +625,15 @@
+   options_[name] = value;
+   DLOG(INFO) << "Context::set_option " << name << " = " << value;
+   option_update_notifier_(this, name);
++
++  if (name == "is_buffered") {
++    if (value)
++      options_["_auto_commit"] = false;
++    else
++      options_["_auto_commit"] = true;
++
++    option_update_notifier_(this, "_auto_commit");
++  }
+ }
+ 
+ bool Context::get_option(const string& name) const {
+--- a/src/rime/context.h
++++ b/src/rime/context.h
+@@ -34,6 +34,30 @@
+   Preedit GetPreedit() const;
+   bool IsComposing() const;
+   bool HasMenu() const;
++  bool HasMore() const;
++  bool MorePage() const;
++  bool IsFirst() const;
++  bool IsSecond() const;
++  bool IsThird() const;
++  bool IsFourth() const;
++  bool IsFifth() const;
++  bool IsSixth() const;
++  bool IsSelect() const;
++  bool OkSy() const;
++  bool OkSys() const;
++  bool OkSyxs() const;
++  bool OkSsy() const;
++  bool OkSssy() const;
++  bool OkSsss() const;
++  bool OkFirst() const;
++  bool OkSecond() const;
++  bool OkThird() const;
++  bool OkFourth() const;
++  bool OkFifth() const;
++  bool FourthDigit() const;
++  int CountLength() const;
++  int CountLength2() const;
++
+   an<Candidate> GetSelectedCandidate() const;
+ 
+   Composition::CandidatePreview GetCandidatePreview() const;
+--- a/src/rime/dict/user_dictionary.cc
++++ b/src/rime/dict/user_dictionary.cc
+@@ -8,6 +8,8 @@
+ #include <cfloat>
+ #include <cmath>
+ #include <mutex>
++#include <utf8.h>
++#include <boost/regex.hpp>
+ #include <boost/algorithm/string.hpp>
+ #include <boost/scope_exit.hpp>
+ #include <rime/common.h>
+@@ -22,6 +24,7 @@
+ #include <rime/dict/table.h>
+ #include <rime/dict/user_dictionary.h>
+ #include <rime/dict/vocabulary.h>
++#include <rime/gear/unity_table_encoder.h>
+ 
+ namespace rime {
+ 
+@@ -42,6 +45,7 @@
+   bool IsExactMatch(const string& prefix) {
+     return boost::starts_with(key, prefix + '\t');
+   }
++
+   bool IsPrefixMatch(const string& prefix) {
+     return boost::starts_with(key, prefix);
+   }
+@@ -55,12 +59,14 @@
+     }
+     return true;
+   }
++
+   bool ForwardScan(const string& prefix) {
+     if (!accessor->Jump(prefix)) {
+       return false;
+     }
+     return NextEntry();
+   }
++
+   bool Backdate(const string& prefix) {
+     DLOG(INFO) << "backdate; prefix: " << prefix;
+     if (!accessor->Reset()) {
+@@ -115,6 +121,13 @@
+   cache_.SortRange(start, count);
+ }
+ 
++bool UserDictEntryIterator::SetIndex(size_t index) {
++  if (index >= cache_.size())
++    return false;
++  index_ = index;
++  return true;
++}
++
+ void UserDictEntryIterator::AddFilter(DictEntryFilter filter) {
+   DictEntryFilterBinder::AddFilter(filter);
+   // the introduced filter could invalidate the current or even all the
+@@ -186,6 +199,21 @@
+       cache_(cache_state_->cache),
+       pending_(cache_state_->pending) {}
+ 
++UserDictionary::UserDictionary(const string& name, an<Db> db, const string& schema)
++    : UserDictionary(name, db) { schema_ = schema; }
++
++UserDictionary::UserDictionary(const string& name, an<Db> db,
++    const string& schema, const int& delete_threshold,
++    const bool& enable_filtering, const bool& forced_selection,
++    const bool& single_selection, const bool& lower_case)
++    : UserDictionary(name, db, schema) {
++  delete_threshold_ = delete_threshold;
++  enable_filtering_ = enable_filtering;
++  forced_selection_ = forced_selection;
++  single_selection_ = single_selection;
++  lower_case_ = lower_case;
++}
++
+ UserDictionary::~UserDictionary() {
+   if (loaded()) {
+     CommitPendingTransaction();
+@@ -198,7 +226,7 @@
+ }
+ 
+ bool UserDictionary::Load() {
+-  if (!db_ || db_->disabled())
++  if (!db_)
+     return false;
+   if (!db_->loaded() && !db_->Open()) {
+     // try to recover managed db in available work thread
+@@ -234,7 +262,7 @@
+ // there may be multiple edges that start at current_pos, and ends at different
+ // positions after current_pos. on each edge, there can be multiple syllables
+ // the spelling on the edge maps to.
+-// in order to enable forward scanning and to avoid backdating, our strategy is:
++// in order to enable forward scaning and to avoid backdating, our strategy is:
+ // sort all those syllables from edges that starts at current_pos, so that
+ // the syllables are in the same alphabetical order as the user db's.
+ // this having been done by transposing the syllable graph into
+@@ -731,7 +759,61 @@
+   string key;
+   string value;
+   string full_code;
+-  auto accessor = db_->Query(input);
++  an<DbAccessor> accessor;
++  auto& words = words_;
++
++  if (input.length() == 1 &&
++      boost::regex_match(name_, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh$"))) {
++    for (int i = 0; i < 7; i++)
++      words[i] = "";
++  }
++
++  const bool prefixed = boost::starts_with(input,
++                                           "\x7f"
++                                           "enc\x1f");
++
++  if (boost::regex_match(name_, boost::regex("^sbjm|sbfx$"))) {
++    if (len < 3) {
++      accessor = db_->Query(input);
++    } else if (prefixed) {
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) && len >= 8 &&
++          string("qwrtsdfgzxcvbyphjklnm").find(input[7]) != string::npos) {
++        if (len == 8)
++          return 0;
++        else if (len == 9 &&
++                 boost::regex_match(name_, boost::regex("^sbfx$")) &&
++                 string("qwrtsdfgzxcvbyphjklnm").find(input[7]) !=
++                     string::npos &&
++                 string("aeuio").find(input[8]) != string::npos)
++          return 0;
++      }
++      accessor = db_->Query(input.substr(0, 8));
++    } else {
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) && len >= 3 &&
++          string("qwrtsdfgzxcvbyphjklnm").find(input[2]) != string::npos) {
++        if (len == 3)
++          return 0;
++        else if (len == 4 &&
++                 boost::regex_match(name_, boost::regex("^sbfx$")) &&
++                 string("qwrtsdfgzxcvbyphjklnm").find(input[2]) !=
++                     string::npos &&
++                 string("aeuio").find(input[3]) != string::npos)
++          return 0;
++      }
++      accessor = db_->Query(input.substr(0, 3));
++    }
++  } else if (boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$"))) {
++    if (len < 4) {
++      accessor = db_->Query(input);
++    } else if (prefixed) {
++      accessor = db_->Query(input.substr(0, 9));
++    } else {
++      accessor = db_->Query(input.substr(0, 4));
++    }
++  } else {
++    accessor = db_->Query(input);
++  }
++
+   if (!accessor || accessor->exhausted()) {
+     if (resume_key)
+       *resume_key = kEnd;
+@@ -745,10 +827,196 @@
+     }
+     DLOG(INFO) << "resume lookup after: " << key;
+   }
++
+   string last_key(key);
++  an<DictEntry> e_holder = nullptr;
+   while (accessor->GetNextRecord(&key, &value)) {
+     DLOG(INFO) << "key : " << key << ", value: " << value;
+     bool is_exact_match = (len < key.length() && key[len] == ' ');
++
++    if (boost::regex_match(name_, boost::regex("^sbjm$")) &&
++        (!prefixed && len >= 3 || prefixed && len >= 8) && enable_filtering_) {
++      int l = prefixed ? 8 : 3;
++      if ((!prefixed && len == 3 || prefixed && len == 8) &&
++          string("qwrtsdfgzxcvbyphjklnm").find(key.substr(l + 2, 1)) !=
++              string::npos &&
++          boost::regex_match(key.substr(l - 3, 3),
++                             boost::regex("^[qwrtsdfgzxcvbyphjklnm]{3}$"))) {
++        continue;
++      }
++      // else if ((!prefixed && len >= 4 || prefixed && len >= 9)
++      //	&& string("qwrtsdfgzxcvbyphjklnm").find(key.substr(l + 2, 1)) !=
++      // string::npos
++      //	&& !boost::regex_match(input.substr(l - 3, 4),
++      // boost::regex("^[qwrtsdfgzxcvbyphjklnm]{4}$"))) { 	continue;
++      //}
++    }
++
++    if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++        (!prefixed && len >= 4 || prefixed && len >= 9) && enable_filtering_) {
++      int l = prefixed ? 8 : 3;
++      if (string("23789").find(input[l]) != string::npos &&
++          string("QWRTSDFGZXCVBYPHJKLNM").find(key[l + 6]) != string::npos) {
++        continue;
++      } else if ((!prefixed && len >= 5 || prefixed && len >= 10) &&
++                 string("23789").find(input[l]) == string::npos &&
++                 string("QWRTSDFGZXCVBYPHJKLNM").find(key[l + 6]) !=
++                     string::npos) {
++        continue;
++      }
++    }
++
++    if (!is_exact_match && prefixed && len > 8 &&
++        boost::regex_match(name_, boost::regex("^sbjm|sbfx$"))) {
++      string key_holder = key;
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++          string("QWRTSDFGZXCVBYPHJKLNM").find(key[14]) != string::npos &&
++          (string("QWRTSDFGZXCVBYPHJKLNM").find(input[8]) != string::npos))
++        key_holder[10] = key[14];
++      string input_holder = input;
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++          string("23789").find(input_holder[8]) != string::npos) {
++        switch (input_holder[8]) {
++          case '2':
++            input_holder[8] = 'a';
++            break;
++          case '3':
++            input_holder[8] = 'e';
++            break;
++          case '7':
++            input_holder[8] = 'u';
++            break;
++          case '8':
++            input_holder[8] = 'i';
++            break;
++          case '9':
++            input_holder[8] = 'o';
++            break;
++        }
++      }
++      string r1;
++      if (len == 10 && boost::regex_match(name_, boost::regex("^sbjm$")) &&
++          !single_selection_)
++        r1 = input_holder.substr(8, 1);
++      else if (len == 11 && boost::regex_match(name_, boost::regex("^sbfx$")) &&
++               !single_selection_)
++        r1 = input_holder.substr(8, 2);
++      else
++        r1 = input_holder.substr(8, len - 8);
++      string r2;
++      if (len == 10 && boost::regex_match(name_, boost::regex("^sbjm$")) &&
++          !single_selection_)
++        r2 = key_holder.substr(10, 1);
++      else if (len == 11 && boost::regex_match(name_, boost::regex("^sbfx$")) &&
++               !single_selection_)
++        r2 = key_holder.substr(10, 2);
++      else
++        r2 = key_holder.substr(10, len - 8);
++      if (string("qwrtsdfgzxcvbyphjklnm").find(r1[0]) == string::npos &&
++          string("qwrtsdfgzxcvbyphjklnm").find(r2[0]) != string::npos &&
++          boost::regex_match(name_, boost::regex("^sbjm$")) && lower_case_) {
++        r2[0] = key_holder[13];
++      }
++      if (r1 == r2) {
++        is_exact_match = true;
++      } else {
++        continue;
++      }
++    } else if (!is_exact_match && len > 3 &&
++               boost::regex_match(name_, boost::regex("^sbjm|sbfx$"))) {
++      string key_holder = key;
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++          string("QWRTSDFGZXCVBYPHJKLNM").find(key[9]) != string::npos &&
++          (string("QWRTSDFGZXCVBYPHJKLNM").find(input[3]) != string::npos))
++        key_holder[5] = key[9];
++      string input_holder = input;
++      if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++          string("23789").find(input_holder[3]) != string::npos) {
++        switch (input_holder[3]) {
++          case '2':
++            input_holder[3] = 'a';
++            break;
++          case '3':
++            input_holder[3] = 'e';
++            break;
++          case '7':
++            input_holder[3] = 'u';
++            break;
++          case '8':
++            input_holder[3] = 'i';
++            break;
++          case '9':
++            input_holder[3] = 'o';
++            break;
++        }
++      }
++      string r1;
++      if (len == 5 && boost::regex_match(name_, boost::regex("^sbjm$")) &&
++          !single_selection_)
++        r1 = input_holder.substr(3, 1);
++      else if (len == 6 && boost::regex_match(name_, boost::regex("^sbfx$")) &&
++               !single_selection_)
++        r1 = input_holder.substr(3, 2);
++      else
++        r1 = input_holder.substr(3, len - 3);
++      string r2;
++      if (len == 5 && boost::regex_match(name_, boost::regex("^sbjm$")) &&
++          !single_selection_)
++        r2 = key_holder.substr(5, 1);
++      else if (len == 6 && boost::regex_match(name_, boost::regex("^sbfx$")) &&
++               !single_selection_)
++        r2 = key_holder.substr(5, 2);
++      else
++        r2 = key_holder.substr(5, len - 3);
++      if (string("qwrtsdfgzxcvbyphjklnm").find(r1[0]) == string::npos &&
++          string("qwrtsdfgzxcvbyphjklnm").find(r2[0]) != string::npos &&
++          boost::regex_match(name_, boost::regex("^sbjm$")) && lower_case_) {
++        r2[0] = key_holder[8];
++      }
++      if (r1 == r2) {
++        is_exact_match = true;
++      } else {
++        continue;
++      }
++    } else if (!is_exact_match && prefixed && len > 9 &&
++               boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$"))) {
++      string r1 =
++          (len == 10 &&
++           boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$")) &&
++           !single_selection_)
++              ? input.substr(9, 0)
++              : input.substr(9, len - 9);
++      string r2 =
++          (len == 10 &&
++           boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$")) &&
++           !single_selection_)
++              ? key.substr(11, 0)
++              : key.substr(11, len - 9);
++      if (r1 == r2) {
++        is_exact_match = true;
++      } else {
++        continue;
++      }
++    } else if (!is_exact_match && len > 4 &&
++               boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$"))) {
++      string r1 =
++          (len == 5 &&
++           boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$")) &&
++           !single_selection_)
++              ? input.substr(4, 0)
++              : input.substr(4, len - 4);
++      string r2 =
++          (len == 5 &&
++           boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbf[md]$")) &&
++           !single_selection_)
++              ? key.substr(6, 0)
++              : key.substr(6, len - 4);
++      if (r1 == r2) {
++        is_exact_match = true;
++      } else {
++        continue;
++      }
++    }
+     if (!is_exact_match && !predictive) {
+       key = last_key;
+       break;
+@@ -763,15 +1031,327 @@
+       e->comment = "~" + full_code.substr(len);
+       e->remaining_code_length = full_code.length() - len;
+     }
+-    result->Add(std::move(e));
++    if (boost::regex_match(name_, boost::regex("^sbjm|sbfx$")) &&
++        (len == 3 || (prefixed && len == 8))) {
++      if (!e_holder) {
++        e_holder = e;
++      } else if (e_holder->weight < e->weight) {
++        e_holder = e;
++      }
++      continue;
++    } else if (boost::regex_match(name_,
++                                  boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++               (!prefixed && len == 4 || (prefixed && len == 9))) {
++      int l = len == 4 ? 3 : 8;
++      if (e->text == string(words[0]) &&
++          !boost::regex_match(name_, boost::regex("^sbfx$")))
++        continue;
++      else if (boost::regex_match(name_,
++                                  boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++               !single_selection_ &&
++               string("23789").find(input[l]) == string::npos) {
++        if (prefixed && len == 9 && delete_threshold_ > 0) {
++          if (!DeleteEntry(e))
++            result->Add(std::move(e));
++          else
++            continue;
++        } else
++          result->Add(std::move(e));
++      } else {
++        if (!e_holder) {
++          e_holder = e;
++        } else if (e_holder->weight < e->weight) {
++          e_holder = e;
++        }
++        continue;
++      }
++    } else if (boost::regex_match(name_,
++                                  boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++               (!prefixed && len == 5 || (prefixed && len == 10))) {
++      if (boost::regex_match(name_, boost::regex("^sbfx$"))) {
++        if (e->text == string(words[0]))
++          continue;
++        if (!single_selection_) {
++          if (prefixed && len == 10 && delete_threshold_ > 0) {
++            if (!DeleteEntry(e))
++              result->Add(std::move(e));
++            else
++              continue;
++          } else
++            result->Add(std::move(e));
++        } else {
++          if (!e_holder) {
++            e_holder = e;
++          } else if (e_holder->weight < e->weight) {
++            e_holder = e;
++          }
++          continue;
++        }
++      } else if (boost::regex_match(name_,
++                                    boost::regex("^sbjm|sbzr|sbxh|sbf[md]$")) &&
++                 !single_selection_) {
++        int i = 0;
++        int j = (len == 5) ? 4 : 9;
++        switch (input[j]) {
++          case 'a':
++            i = 2;
++            break;
++          case 'e':
++            i = 3;
++            break;
++          case 'u':
++            i = 4;
++            break;
++          case 'i':
++            i = 5;
++            break;
++          case 'o':
++            i = 6;
++            break;
++        }
++        if (i == 0 || words[i] == string(""))
++          return 0;
++        if (e->text != string(words[i]))
++          continue;
++        else {
++          result->Add(std::move(e));
++          return 1;
++        }
++      } else {
++        int i;
++        for (i = 0; i < 2; i++) {
++          if (e->text == string(words[i]))
++            break;
++        }
++        if (i < 2)
++          continue;
++
++        if (!e_holder) {
++          e_holder = e;
++        } else if (e_holder->weight < e->weight) {
++          e_holder = e;
++        }
++        continue;
++      }
++    } else if (boost::regex_match(name_,
++                                  boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++               (!prefixed && len == 6 || (prefixed && len == 11))) {
++      if (boost::regex_match(name_, boost::regex("^sbfx$"))) {
++        if (!single_selection_) {
++          int i = 0;
++          int j = (len == 6) ? 5 : 10;
++          switch (input[j]) {
++            case 'a':
++              i = 2;
++              break;
++            case 'e':
++              i = 3;
++              break;
++            case 'u':
++              i = 4;
++              break;
++            case 'i':
++              i = 5;
++              break;
++            case 'o':
++              i = 6;
++              break;
++          }
++          if (i == 0 || words[i] == string(""))
++            return 0;
++          if (e->text != string(words[i]))
++            continue;
++          else {
++            result->Add(std::move(e));
++            return 1;
++          }
++        } else {
++          int l = len == 6 ? 3 : 8;
++          if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++              string("aeuio").find(input[l]) != string::npos &&
++              last_key[l + 3] == ' ')
++            continue;
++          int i;
++          for (i = 0; i < 2; i++) {
++            if (e->text == string(words[i]))
++              break;
++          }
++          if (i < 2)
++            continue;
++
++          if (!e_holder) {
++            e_holder = e;
++          } else if (e_holder->weight < e->weight) {
++            e_holder = e;
++          }
++          continue;
++        }
++      } else {
++        int i;
++        int j = 2;
++        if (forced_selection_ && !single_selection_)
++          j += 5;
++        for (i = 0; i < j; i++) {
++          if (e->text == string(words[i]))
++            break;
++        }
++        if (i < j)
++          continue;
++        result->Add(std::move(e));
++      }
++    } else if (boost::regex_match(name_, boost::regex("^sbfx$")) &&
++               (len == 7 || (prefixed && len == 12))) {
++      int i;
++      int j = 2;
++      if (forced_selection_ && !single_selection_)
++        j += 5;
++      for (i = 0; i < j; i++) {
++        if (e->text == string(words[i]))
++          break;
++      }
++      if (i < j)
++        continue;
++      result->Add(std::move(e));
++    } else {
++      if (prefixed && delete_threshold_ > 0) {
++        if (!DeleteEntry(e))
++          result->Add(std::move(e));
++        else
++          continue;
++      } else
++        result->Add(std::move(e));
++    }
++
+     ++count;
+     if (is_exact_match)
+       ++exact_match_count;
+     else if (limit && count >= limit)
+       break;
+   }
++  if (e_holder && result->cache_size() < 1) {  // found one most used entry
++    ++count;
++    ++exact_match_count;
++    if (boost::regex_match(name_, boost::regex("^sbfx$"))) {
++      if (!prefixed && len == 4 || (prefixed && len == 9))
++        words[0] = e_holder->text.c_str();
++      else if (!prefixed && len == 5 || (prefixed && len == 10))
++        words[1] = e_holder->text.c_str();
++      else if (!prefixed && len == 6 || (prefixed && len == 11))
++        words[2] = e_holder->text.c_str();
++    } else {
++      if (!prefixed && len == 3 || (prefixed && len == 8))
++        words[0] = e_holder->text.c_str();
++      else if (!prefixed && len == 4 || (prefixed && len == 9))
++        words[1] = e_holder->text.c_str();
++      else if (!prefixed && len == 5 || (prefixed && len == 10))
++        words[2] = e_holder->text.c_str();
++    }
++    result->Add(std::move(e_holder));
++  }
+   if (exact_match_count > 0) {
+     result->SortRange(start, exact_match_count);
++  }
++  if (boost::regex_match(name_, boost::regex("^sbzr|sbxh|sbjm|sbf[md]$")) &&
++      prefixed && len == 9 && result->cache_size() > 0 && !single_selection_) {
++    int i = 1;
++    while (i < 7 && !words[i].empty()) {
++      result->Next();
++      i++;
++    }
++    if (i < 7 && result->cache_size() >= i) {
++      while (i < 7) {
++        auto en = result->Peek();
++        if (!en)
++          break;
++        for (int j = 1; j <= i; j++) {
++          if (words[j] == en->text) {
++            result->Next();
++            en = result->Peek();
++            if (!en)
++              break;
++            continue;
++          }
++        }
++        if (en)
++          words[i] = en->text.c_str();
++        else
++          break;
++        result->Next();
++        i++;
++      }
++      while (i < 7) {
++        words[i] = "";
++        i++;
++      }
++    }
++    result->SetIndex(0);
++  } else if (boost::regex_match(name_,
++                                boost::regex("^sbzr|sbxh|sbjm|sbf[md]$")) &&
++             len == 4 && result->cache_size() > 0 && !single_selection_) {
++    int i = 1;
++    while (i < 7) {
++      auto en = result->Peek();
++      if (!en)
++        break;
++      words[i] = en->text.c_str();
++      result->Next();
++      i++;
++    }
++    while (i < 7) {
++      words[i] = "";
++      i++;
++    }
++    result->SetIndex(0);
++  } else if (boost::regex_match(name_, boost::regex("^sbfx$")) && prefixed &&
++             len == 10 && result->cache_size() > 0 && !single_selection_) {
++    int i = 1;
++    while (i < 7 && !words[i].empty()) {
++      result->Next();
++      i++;
++    }
++    if (i < 7 && result->cache_size() >= i) {
++      while (i < 7) {
++        auto en = result->Peek();
++        if (!en)
++          break;
++        for (int j = 1; j <= i; j++) {
++          if (words[j] == en->text) {
++            result->Next();
++            en = result->Peek();
++            if (!en)
++              break;
++            continue;
++          }
++        }
++        if (en)
++          words[i] = en->text.c_str();
++        else
++          break;
++        result->Next();
++        i++;
++      }
++      while (i < 7) {
++        words[i] = "";
++        i++;
++      }
++    }
++    result->SetIndex(0);
++  } else if (boost::regex_match(name_, boost::regex("^sbfx$")) && len == 5 &&
++             result->cache_size() > 0 && !single_selection_) {
++    int i = 1;
++    while (i < 7) {
++      auto en = result->Peek();
++      if (!en)
++        break;
++      words[i] = en->text.c_str();
++      result->Next();
++      i++;
++    }
++    while (i < 7) {
++      words[i] = "";
++      i++;
++    }
++    result->SetIndex(0);
+   }
+   if (resume_key) {
+     *resume_key = key;
+@@ -794,6 +1374,8 @@
+   } else if (code_str.back() != ' ') {
+     code_str += ' ';
+   }
++  if (entry.comment == "sbxlm_fixed_entry")
++    return false;
+   string key(code_str + '\t' + entry.text);
+ #if RIME_USER_DICT_CACHE_ENABLED
+   string code_key(code_str);
+@@ -819,6 +1401,11 @@
+     if (v.tick > tick_) {
+       v.tick = tick_;  // fix abnormal timestamp
+     }
++    if (v.commits < 0)
++      v.commits = -v.commits;
++    else if (!new_entry_prefix.empty())  // April 12, 2021, not increase commits
++                                         // of existing entries
++      return false;
+   } else if (!new_entry_prefix.empty()) {
+     key.insert(0, new_entry_prefix);
+ #if RIME_USER_DICT_CACHE_ENABLED
+@@ -832,7 +1419,10 @@
+   if (commits > 0) {
+     if (v.commits < 0)
+       v.commits = -v.commits;  // revive a deleted item
+-    v.commits += commits;
++    if (v.commits < 888)
++      v.commits = 888;
++    else
++      v.commits += commits;
+     v.dee = algo::formula_d(commits, (double)tick_, v.dee, (double)v.tick);
+   } else if (commits == 0) {
+     const double k = 0.1;
+@@ -883,6 +1473,22 @@
+     cache_built_tick_ = tick_;
+ #endif
+   return true;
++}
++
++bool UserDictionary::DeleteEntry(an<DictEntry> entry) {
++  if (!entry || !loaded() || readonly() || delete_threshold_ <= 0)
++    return false;
++  string code_str(entry->custom_code);
++  if (code_str.empty() && !TranslateCodeToString(entry->code, &code_str))
++    return false;
++  if (!code_str.empty() && code_str.back() != ' ') code_str += ' ';
++  string value;
++  UserDbValue v;
++  if (!db_->Fetch(code_str + '\t' + entry->text, &value) || !v.Unpack(value))
++    return false;
++  if (tick_ < v.tick || tick_ - v.tick < static_cast<TickCount>(delete_threshold_))
++    return false;
++  return UpdateEntry(*entry, -1);
+ }
+ 
+ bool UserDictionary::UpdateTickCount(TickCount increment) {
+@@ -1029,7 +1635,8 @@
+ UserDictionaryComponent::UserDictionaryComponent() {}
+ 
+ UserDictionary* UserDictionaryComponent::Create(const string& dict_name,
+-                                                const string& db_class) {
++                                                const string& db_class,
++                                                const string& schema) {
+   auto db = db_pool_[dict_name].lock();
+   if (!db) {
+     auto component = Db::Require(db_class);
+@@ -1040,7 +1647,7 @@
+     db.reset(component->Create(dict_name));
+     db_pool_[dict_name] = db;
+   }
+-  return new UserDictionary(dict_name, db);
++  return new UserDictionary(dict_name, db, schema);
+ }
+ 
+ UserDictionary* UserDictionaryComponent::Create(const Ticket& ticket) {
+@@ -1067,7 +1674,32 @@
+     // user specified db class
+   }
+   // obtain userdb object
+-  return Create(dict_name, db_class);
+-}
+-
++  auto db = db_pool_[dict_name].lock();
++  if (!db) {
++    auto component = Db::Require(db_class);
++    if (!component) {
++      LOG(ERROR) << "undefined db class '" << db_class << "'.";
++      return NULL;
++    }
++    db.reset(component->Create(dict_name));
++    db_pool_[dict_name] = db;
++  }
++
++  int delete_threshold = 1000;
++  config->GetInt(ticket.name_space + "/delete_threshold", &delete_threshold);
++  if (delete_threshold < 0)
++    delete_threshold = 0;
++  bool enable_filtering = false;
++  config->GetBool(ticket.name_space + "/enable_filtering", &enable_filtering);
++  bool forced_selection = true;
++  config->GetBool(ticket.name_space + "/forced_selection", &forced_selection);
++  bool single_selection = false;
++  config->GetBool(ticket.name_space + "/single_selection", &single_selection);
++  bool lower_case = false;
++  config->GetBool(ticket.name_space + "/lower_case", &lower_case);
++
++  return new UserDictionary(dict_name, db, ticket.schema->schema_id(),
++                            delete_threshold, enable_filtering,
++                            forced_selection, single_selection, lower_case);
++}
+ }  // namespace rime
+--- a/src/rime/dict/user_dictionary.h
++++ b/src/rime/dict/user_dictionary.h
+@@ -7,6 +7,7 @@
+ #ifndef RIME_USER_DICTIONARY_H_
+ #define RIME_USER_DICTIONARY_H_
+ 
++#include <array>
+ #include <string_view>
+ #include <time.h>
+ 
+@@ -29,6 +30,8 @@
+   void Add(an<DictEntry>&& entry);
+   void SetEntries(DictEntryList&& entries);
+   void SortRange(size_t start, size_t count);
++
++  bool SetIndex(size_t index);
+ 
+   void AddFilter(DictEntryFilter filter) override;
+   an<DictEntry> Peek();
+@@ -87,9 +90,24 @@
+   // Rebuild the in-memory cache from DB.
+   // Call this after any external DB modification (sync/merge/restore).
+   RIME_DLL bool Reload();
++  UserDictionary(const string& name, an<Db> db, const string& schema);
++  UserDictionary(const string& name,
++                 an<Db> db,
++                 const string& schema,
++                 const int& delete_threshold,
++                 const bool& enable_filtering,
++                 const bool& forced_seletion,
++                 const bool& single_selection,
++                 const bool& lower_case);
++  RIME_DLL bool DeleteEntry(an<DictEntry> entry);
++
++  bool TranslateCodeToString(const Code& code, string* result);
+ 
+   const string& name() const { return name_; }
+   TickCount tick() const { return tick_; }
++  const int& delete_threshold() const { return delete_threshold_; }
++  const bool& enable_filtering() const { return enable_filtering_; }
++  const bool& forced_selection() const { return forced_selection_; }
+ 
+   RIME_DLL static an<DictEntry> CreateDictEntry(const string& key,
+                                                 const string& value,
+@@ -101,7 +119,6 @@
+  protected:
+   bool Initialize();
+   bool FetchTickCount();
+-  bool TranslateCodeToString(const Code& code, string* result);
+   void DfsLookup(const SyllableGraph& syll_graph,
+                  size_t current_pos,
+                  const string& current_prefix,
+@@ -141,6 +158,8 @@
+ 
+   string name_;
+   an<Db> db_;
++  string schema_;
++  std::array<string, 7> words_{};
+   an<Table> table_;
+   an<Prism> prism_;
+   hash_map<string, SyllableId> syllabary_;
+@@ -174,13 +193,25 @@
+                               double quality_len,
+                               hash_map<int, DictEntryList>* result);
+   bool starts_with(std::string_view s, const string& prefix) const;
++  int delete_threshold_ = 1000;  // tick distance to delete a word
++                                 // automatically, 0 means no deletion
++  bool enable_filtering_ =
++      false;  // for sbjm, sbfx to filter out inefficient words
++  bool forced_selection_ =
++      true;  // unpublished option, forcing first selections
++  bool single_selection_ = false;  // do use first selections
++  bool strong_mode_ = false;  // unpublished option, for sbjm to eject ss words
++  bool lower_case_ = false;   // for sbjm to use lower-case in the 4th code
++                              // letter for multi-char words
+ };
+ 
+ class UserDictionaryComponent : public UserDictionary::Component {
+  public:
+   UserDictionaryComponent();
+   UserDictionary* Create(const Ticket& ticket);
+-  UserDictionary* Create(const string& dict_name, const string& db_class);
++  UserDictionary* Create(const string& dict_name,
++                         const string& db_class,
++                         const string& schema = "");
+ 
+  private:
+   hash_map<string, weak<Db>> db_pool_;
+--- a/src/rime/engine.cc
++++ b/src/rime/engine.cc
+@@ -353,11 +353,28 @@
+   } else {
+     bool reached_caret_pos = (seg.end >= ctx->caret_pos());
+     ctx->composition().Forward();
++    Segment previous_segment = ctx->composition().back();
+     if (reached_caret_pos) {
+       // finished converting current segment
+       // move caret to the end of input
+       ctx->set_caret_pos(ctx->input().length());
+     } else {
++      string input = ctx->input();
++      size_t i = 0;
++      if (schema_->schema_id() == "sbpy" &&
++          string("aeuio").find(ctx->input()[previous_segment.start]) !=
++              string::npos) {
++        for (i = previous_segment.start; i < input.length(); i++) {
++          if (string("aeuio").find(input[i]) == string::npos)
++            break;
++        }
++        if (i == input.length())
++          ctx->ClearPreviousSegment();
++        if (previous_segment.end == ctx->input().length()) {
++          ctx->Commit();
++          return;
++        }
++      }
+       Compose(ctx);
+     }
+   }
+--- a/src/rime/gear/ascii_composer.cc
++++ b/src/rime/gear/ascii_composer.cc
+@@ -7,6 +7,7 @@
+ #include <rime/key_table.h>
+ #include <rime/schema.h>
+ #include <rime/gear/ascii_composer.h>
++#include <boost/regex.hpp>
+ 
+ namespace rime {
+ 
+@@ -273,6 +274,42 @@
+     cached_input_.clear();
+     cached_raw_keys_.clear();
+     return kNoop;
++  }
++
++  bool auto_inline = ctx->get_option("auto_inline");  // May 25, 2021
++  // April 12, 2021, switch to inline ascii mode if the first char is of
++  // uppercase Oct. 5, 2021, removed a strange bug on Linux by adding ch >= 0x20
++  // && ch < 0x80
++  if (!ascii_mode && ctx->input().length() == 0 && ch >= 0x20 && ch < 0x80 &&
++      isupper(ch) && auto_inline) {
++    if (!key_event.release()) {
++      ctx->PushInput(ch);
++      SwitchAsciiMode(true, kAsciiModeSwitchInline);
++      return kAccepted;
++    }
++  }
++
++  string schema = engine_->schema()->schema_id();
++  Composition comp = ctx->composition();
++  size_t comfirmed_pos = comp.GetConfirmedPosition();
++  size_t len = ctx->input().length() - comfirmed_pos;
++  const char c1 = len > 0 ? ctx->input()[comfirmed_pos] : '\0';
++  bool is_sbxlm = boost::regex_match(
++      schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh|sbpy$"));
++
++  if (!ascii_mode && is_sbxlm && len == 1 && islower(c1) && ch == XK_Tab) {
++    if (!key_event.release()) {
++      if (key_event.shift()) {
++        if (!ctx->get_option("is_buffered")) {
++          ctx->set_option("is_buffered", true);
++        }
++        ctx->set_option("_is_buffered", true);
++        return kAccepted;
++      } else {
++        SwitchAsciiMode(true, kAsciiModeSwitchInline);
++        return kAccepted;
++      }
++    }
+   }
+ 
+   return kNoop;
+--- a/src/rime/gear/editor.cc
++++ b/src/rime/gear/editor.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2011-10-23 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <rime/common.h>
+ #include <rime/config.h>
+ #include <rime/context.h>
+@@ -13,6 +14,7 @@
+ #include <rime/gear/editor.h>
+ #include <rime/gear/key_binding_processor.h>
+ #include <rime/gear/translator_commons.h>
++#include <utf8.h>
+ 
+ namespace rime {
+ 
+@@ -112,7 +114,44 @@
+ 
+ bool Editor::CommitRawInput(Context* ctx) {
+   ctx->ClearNonConfirmedComposition();
+-  ctx->Commit();
++  // ctx->Commit();
++  engine_->sink()(ctx->input());
++  ctx->Clear();
++  return true;
++}
++
++bool Editor::CommitRawInput2(Context* ctx) {
++  string schema = engine_->schema()->schema_id();
++  if (boost::regex_match(schema,
++                         boost::regex("^sbpy|sbjm|sbzr|sbxh|sbf[mxd]$"))) {
++    ctx->ClearNonConfirmedComposition();
++    string s(ctx->input());
++    if (s.length() > 0 && isalpha(s[0])) {
++      s[0] = islower(s[0]) ? toupper(s[0]) : tolower(s[0]);
++      ctx->set_input(s);
++    }
++    engine_->sink()(s);
++  } else
++    engine_->sink()(ctx->GetScriptText());
++  ctx->Clear();
++  return true;
++}
++
++bool Editor::CommitRawInput3(Context* ctx) {
++  string schema = engine_->schema()->schema_id();
++  if (boost::regex_match(schema,
++                         boost::regex("^sbpy|sbjm|sbzr|sbxh|sbf[mxd]$"))) {
++    ctx->ClearNonConfirmedComposition();
++    string s(ctx->input());
++    if (s.length() > 0 && isalpha(s[0])) {
++      for (int i = 0; i < s.length(); i++)
++        s[i] = toupper(s[i]);
++      ctx->set_input(s);
++    }
++    engine_->sink()(s);
++  } else
++    engine_->sink()(ctx->GetScriptText());
++  ctx->Clear();
+   return true;
+ }
+ 
+@@ -123,6 +162,10 @@
+ }
+ 
+ bool Editor::RevertLastEdit(Context* ctx) {
++  if (ctx->get_option("is_buffered")) {
++    BackToPreviousInput(ctx);
++    return true;
++  }
+   // revert last selection or delete last input character
+   // depending on recent operation type
+   ctx->ReopenPreviousSelection() ||
+@@ -160,6 +203,27 @@
+ }
+ 
+ bool Editor::DeleteCandidate(Context* ctx) {
++  string schema = engine_->schema()->schema_id();
++  Composition comp = ctx->composition();
++  size_t comfirmed_pos = comp.GetConfirmedPosition();
++  size_t len = ctx->input().length() - comfirmed_pos;
++
++  if (boost::regex_match(schema, boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$"))) {
++    size_t len = ctx->input().length();
++    if (len >= 1 &&
++        string("aeuio").find(ctx->input()[comfirmed_pos + 0]) != string::npos)
++      return true;
++    if (len <= 2)
++      return true;
++    if (len >= 2 &&
++        string("aeuio").find(ctx->input()[comfirmed_pos + 1]) != string::npos &&
++        boost::regex_match(schema, boost::regex("^sbjm$")))
++      return true;
++    if (len >= 3 &&
++        string("aeuio").find(ctx->input()[comfirmed_pos + 2]) != string::npos &&
++        boost::regex_match(schema, boost::regex("^sbzr|sbxh|sbf[mxd]$")))
++      return true;
++  }
+   ctx->DeleteCurrentSelection();
+   return true;
+ }
+@@ -191,9 +255,7 @@
+   keymap.Bind({XK_space, 0}, &Editor::Confirm);
+   keymap.Bind({XK_BackSpace, 0}, &Editor::BackToPreviousInput);  //
+   keymap.Bind({XK_BackSpace, kControlMask}, &Editor::BackToPreviousSyllable);
+-  keymap.Bind({XK_Return, 0}, &Editor::CommitComposition);          //
+-  keymap.Bind({XK_Return, kControlMask}, &Editor::CommitRawInput);  //
+-  keymap.Bind({XK_Return, kShiftMask}, &Editor::CommitScriptText);  //
++  keymap.Bind({XK_Return, 0}, &Editor::CommitScriptText);  //
+   keymap.Bind({XK_Return, kControlMask | kShiftMask}, &Editor::CommitComment);
+   keymap.Bind({XK_Delete, 0}, &Editor::DeleteChar);
+   keymap.Bind({XK_Delete, kControlMask}, &Editor::DeleteCandidate);
+@@ -207,8 +269,9 @@
+   keymap.Bind({XK_space, 0}, &Editor::Confirm);
+   keymap.Bind({XK_BackSpace, 0}, &Editor::RevertLastEdit);  //
+   keymap.Bind({XK_BackSpace, kControlMask}, &Editor::BackToPreviousSyllable);
+-  keymap.Bind({XK_Return, 0}, &Editor::CommitRawInput);               //
+-  keymap.Bind({XK_Return, kControlMask}, &Editor::CommitScriptText);  //
++  keymap.Bind({XK_Return, 0}, &Editor::CommitRawInput);              //
++  keymap.Bind({XK_Return, kShiftMask}, &Editor::CommitRawInput2);    //
++  keymap.Bind({XK_Return, kControlMask}, &Editor::CommitRawInput3);  //
+   keymap.Bind({XK_Return, kControlMask | kShiftMask}, &Editor::CommitComment);
+   keymap.Bind({XK_Delete, 0}, &Editor::DeleteChar);
+   keymap.Bind({XK_Delete, kControlMask}, &Editor::DeleteCandidate);
+--- a/src/rime/gear/editor.h
++++ b/src/rime/gear/editor.h
+@@ -30,6 +30,8 @@
+   Handler CommitComment;
+   Handler CommitScriptText;
+   Handler CommitRawInput;
++  Handler CommitRawInput2;
++  Handler CommitRawInput3;
+   Handler CommitComposition;
+   Handler RevertLastEdit;
+   Handler BackToPreviousInput;
+--- a/src/rime/gear/history_translator.cc
++++ b/src/rime/gear/history_translator.cc
+@@ -45,6 +45,8 @@
+   for (; it != history.rend(); ++it) {
+     if (it->type == "thru")
+       continue;
++    if (it->text.empty())
++      continue;
+     auto candidate =
+         New<SimpleCandidate>(it->type, segment.start, segment.end, it->text);
+     candidate->set_quality(initial_quality_);
+--- a/src/rime/gear/key_binder.cc
++++ b/src/rime/gear/key_binder.cc
+@@ -16,15 +16,37 @@
+ #include <rime/switcher.h>
+ #include <rime/switches.h>
+ #include <rime/gear/key_binder.h>
++#include <boost/regex.hpp>
+ 
+ namespace rime {
+ 
+ enum KeyBindingCondition {
+   kNever,
+-  kWhenPredicting,  // showing prediction candidates
+-  kWhenPaging,      // user has changed page
+-  kWhenHasMenu,     // at least one candidate
+-  kWhenComposing,   // input string is not empty
++  kWhenPredicting,  // current prediction candidates
++  kWhenPaging,    // user has changed page
++  kWhenHasMenu,   // at least one candidate
++  kWhenHasMore,   // at least two candidates
++  kWhenMorePage,  // at least five candidates
++  kWhenIsFirst,   // for sbkz and sbfz
++  kWhenIsSecond,  // for sbkz and sbfz
++  kWhenIsThird,   // for sbkz and sbfz
++  kWhenIsFourth,  // for sbkz and sbfz
++  kWhenIsFifth,   // for sbjz
++  kWhenIsSixth,   // for sbjz
++  kWhenIsSelect,  // for sbkz and sbfz
++  kWhenOkSy,
++  kWhenOkSys,
++  kWhenOkSyxs,
++  kWhenOkSsy,
++  kWhenOkSssy,
++  kWhenOkSsss,
++  kWhenOkFirst,  // the first code char is ok for sbfm*
++  kWhenOkSecond,
++  kWhenOkThird,
++  kWhenOkFourth,
++  kWhenOkFifth,
++  kWhenFourthDigit,
++  kWhenComposing,  // input string is not empty
+   kAlways,
+ };
+ 
+@@ -34,6 +56,27 @@
+ } condition_definitions[] = {{kWhenPredicting, "predicting"},
+                              {kWhenPaging, "paging"},
+                              {kWhenHasMenu, "has_menu"},
++                             {kWhenHasMore, "has_more"},
++                             {kWhenMorePage, "more_page"},
++                             {kWhenIsFirst, "is_first"},
++                             {kWhenIsSecond, "is_second"},
++                             {kWhenIsThird, "is_third"},
++                             {kWhenIsFourth, "is_fourth"},
++                             {kWhenIsFifth, "is_fifth"},
++                             {kWhenIsSixth, "is_sixth"},
++                             {kWhenIsSelect, "is_select"},
++                             {kWhenOkSy, "ok_sy"},
++                             {kWhenOkSys, "ok_sys"},
++                             {kWhenOkSyxs, "ok_syxs"},
++                             {kWhenOkSsy, "ok_ssy"},
++                             {kWhenOkSssy, "ok_sssy"},
++                             {kWhenOkSsss, "ok_ssss"},
++                             {kWhenOkFirst, "ok_first"},
++                             {kWhenOkSecond, "ok_second"},
++                             {kWhenOkThird, "ok_third"},
++                             {kWhenOkFourth, "ok_fourth"},
++                             {kWhenOkFifth, "ok_fifth"},
++                             {kWhenFourthDigit, "fourth_digit"},
+                              {kWhenComposing, "composing"},
+                              {kAlways, "always"},
+                              {kNever, NULL}};
+@@ -254,6 +297,83 @@
+     insert(kWhenHasMenu);
+   }
+ 
++  if (ctx->HasMore() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenHasMore);
++  }
++
++  if (ctx->MorePage() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenMorePage);
++  }
++
++  if (ctx->IsFirst() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsFirst);
++  }
++
++  if (ctx->IsSecond() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsSecond);
++  }
++
++  if (ctx->IsThird() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsThird);
++  }
++
++  if (ctx->IsFourth() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsFourth);
++  }
++
++  if (ctx->IsFifth() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsFifth);
++  }
++  if (ctx->IsSixth() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsSixth);
++  }
++  if (ctx->IsSelect() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenIsSelect);
++  }
++
++  if (ctx->OkSy() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSy);
++  }
++  if (ctx->OkSys() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSys);
++  }
++  if (ctx->OkSyxs() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSyxs);
++  }
++  if (ctx->OkSsy() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSsy);
++  }
++  if (ctx->OkSssy() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSssy);
++  }
++  if (ctx->OkSsss() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSsss);
++  }
++
++  if (ctx->OkFirst() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkFirst);
++  }
++
++  if (ctx->OkSecond() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkSecond);
++  }
++
++  if (ctx->OkThird() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkThird);
++  }
++
++  if (ctx->OkFourth() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkFourth);
++  }
++
++  if (ctx->OkFifth() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenOkFifth);
++  }
++
++  if (ctx->FourthDigit() && !ctx->get_option("ascii_mode")) {
++    insert(kWhenFourthDigit);
++  }
++
+   Composition& comp = ctx->composition();
+   if (!comp.empty()) {
+     const Segment& last_seg = comp.back();
+@@ -341,15 +461,18 @@
+ bool KeyBinder::ReinterpretPagingKey(const KeyEvent& key_event) {
+   if (key_event.release() || key_event.modifier() != 0)
+     return false;
++  if (boost::regex_match(engine_->schema()->schema_id(),
++                         boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh|sbpy$")))
++    return false;
+ 
+   int ch = key_event.keycode();
+ 
+   // 只有恰好只按過一次翻頁鍵，且該鍵是 '.'，後接字母才算敲網址
+   if (paging_keystroke_count_ == 1 && last_paging_key_ == '.' &&
+-      std::isalpha(ch)) {
++      (ch >= 0 && ch <= 255 && std::isalpha(static_cast<unsigned char>(ch)))) {
+     Context* ctx = engine_->context();
+     const string& input(ctx->input());
+-    if (!input.empty() && input.back() != '.') {
++    if (!input.empty() && input.back() != '.' && !ctx->HasMore()) {
+       LOG(INFO) << "reinterpreted paging key: '" << (char)last_paging_key_
+                 << "', successor: '" << (char)ch << "'";
+       ctx->PushInput(last_paging_key_);
+--- a/src/rime/gear/memory.cc
++++ b/src/rime/gear/memory.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2013-01-02 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <rime/candidate.h>
+ #include <rime/context.h>
+ #include <rime/composition.h>
+@@ -22,12 +23,23 @@
+ void CommitEntry::Clear() {
+   text.clear();
+   code.clear();
++  custom_code.clear();
++  comment.clear();
+   elements.clear();
+ }
+ 
+ void CommitEntry::AppendPhrase(const an<Phrase>& phrase) {
++  if (phrase->language() &&
++      boost::regex_match(
++          phrase->language()->name(),
++          boost::regex("^sbjf|sss|sb|ss|jm3|jmn|fmn|fxn|spn|jmsbb|fmsbb|zrszb|"
++                       "xhszb|fmzdy|fxzdy|jmzdy|zrzdy|xhzdy|pygd|sxs|shs|sbs|"
++                       "sbsb|sps|spsb|sps_b$"))) {
++    phrase->set_comment("sbxlm_fixed_entry");
++  }
+   text += phrase->text();
+   code.insert(code.end(), phrase->code().begin(), phrase->code().end());
++
+   if (auto sentence = As<Sentence>(phrase)) {
+     for (const DictEntry& e : sentence->components()) {
+       elements.push_back(&e);
+@@ -76,11 +88,11 @@
+ 
+   // user dictionary is named after language; dictionary name may have an
+   // optional suffix separated from the language component by dot.
+-  language_.reset(
+-      user_dict_ ? new Language{user_dict_->name()}
+-      : dict_    ? new Language{Language::get_language_component(dict_->name())}
+-                 : nullptr);
+-
++  language_.reset(new Language{
++      user_dict_ ? user_dict_->name()
++                 : (dict_ ? Language::get_language_component(dict_->name()) : string())});
++
++  schema_ = ticket.engine->schema()->schema_id();
+   Context* ctx = ticket.engine->context();
+   commit_connection_ =
+       ctx->commit_notifier().connect([this](Context* ctx) { OnCommit(ctx); });
+@@ -126,12 +138,60 @@
+ }
+ 
+ void Memory::OnCommit(Context* ctx) {
+-  if (!user_dict_ || user_dict_->readonly())
++  if (!ctx || !user_dict_ || user_dict_->readonly())
+     return;
+   StartSession();
+   CommitEntry commit_entry(this);
++  string& text = commit_entry.text;
++  string& custom_code = commit_entry.custom_code;
++  string& comment = commit_entry.comment;
++  size_t pos = 0;
++  const bool custom_commit = boost::regex_match(schema_, boost::regex("^(sbf[mxd]|sbjm|sbzr|sbxh|sbpy)$")) ||
++      (language() && boost::regex_match(language()->name(), boost::regex("^(sbpy|sbjf|sss|sb|ss|jm3|jmn|fmn|fxn|spn|jmsbb|fmsbb|zrszb|xhszb|fmzdy|fxzdy|jmzdy|zrzdy|xhzdy|pygd|sxs|shs|sbs|sbsb|sps|sps_b|spsb)$")));
+   for (auto& seg : ctx->composition()) {
+-    ProcessSegmentOnCommit(commit_entry, seg);
++    if (!custom_commit) {
++      ProcessSegmentOnCommit(commit_entry, seg);
++      continue;
++    }
++    auto phrase =
++        As<Phrase>(Candidate::GetGenuineCandidate(seg.GetSelectedCandidate()));
++    bool recognized = Language::intelligible(phrase, this);
++    string name = phrase && phrase->language() && this->language()
++                      ? phrase->language()->name()
++                      : "";
++    if (boost::regex_match(
++            name,
++            boost::regex("^sbjf|sss|sb|ss|jm3|jmn|fmn|fxn|spn|jmsbb|fmsbb|"
++                         "zrszb|xhszb|fmzdy|fxzdy|jmzdy|zrzdy|xhzdy|pygd|sxs|"
++                         "shs|sbs|sbsb|sps|sps_b|spsb$"))) {
++      recognized = true;
++    }
++    if (recognized) {
++      if (name == "sbpy") {
++        if (comment == string("sbxlm_fixed_entry"))
++          comment.clear();
++        text += phrase->text();
++        string code_str = commit_entry.custom_code;
++        user_dict_->TranslateCodeToString(phrase->code(), &custom_code);
++        custom_code = code_str + custom_code;
++      } else if (boost::regex_match(name, boost::regex("^pygd$"))) {
++        if (text.empty())
++          comment = string("sbxlm_fixed_entry");
++        else
++          comment.clear();
++        pos = phrase->text().find_last_of(' ');
++        text += phrase->text().substr(pos + 1);
++        string code_str = phrase->text().substr(0, pos + 1);
++        custom_code += code_str;
++      } else
++        commit_entry.AppendPhrase(phrase);
++    }
++    if (!recognized || seg.status >= Segment::kConfirmed) {
++      if (seg.end == ctx->input().length()) {
++        commit_entry.Save();
++        commit_entry.Clear();
++      }
++    }
+   }
+ }
+ 
+--- a/src/rime/gear/memory.h
++++ b/src/rime/gear/memory.h
+@@ -55,6 +55,7 @@
+   void OnDeleteEntry(Context* ctx);
+   void OnUnhandledKey(Context* ctx, const KeyEvent& key);
+ 
++  string schema_;
+   the<Dictionary> dict_;
+   the<UserDictionary> user_dict_;
+   the<Language> language_;
+--- a/src/rime/gear/punctuator.cc
++++ b/src/rime/gear/punctuator.cc
+@@ -1,10 +1,11 @@
+-﻿// encoding: utf-8
++// encoding: utf-8
+ //
+ // Copyright RIME Developers
+ // Distributed under the BSD License
+ //
+ // 2011-11-21 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <utf8.h>
+ #include <rime/commit_history.h>
+ #include <rime/common.h>
+@@ -114,6 +115,15 @@
+   if (!use_space_ && ch == XK_space && ctx->IsComposing()) {
+     return kNoop;
+   }
++
++  string schema = engine_->schema()->schema_id();
++  bool is_sbxlm = boost::regex_match(
++      schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh|sbpy$"));
++  if (is_sbxlm && ctx->HasMenu()) {
++    ctx->ConfirmCurrentSelection();
++    ctx->Commit();
++  }
++
+   if (ConvertDigitSeparator(ch)) {
+     return kAccepted;
+   }
+@@ -133,6 +143,7 @@
+           AutoCommitPunct(punct_definition) || PairPunct(punct_definition);
+     }
+   }
++
+   return kAccepted;
+ }
+ 
+--- a/src/rime/gear/recognizer.cc
++++ b/src/rime/gear/recognizer.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2012-01-01 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <rime/common.h>
+ #include <rime/composition.h>
+ #include <rime/config.h>
+@@ -94,6 +95,27 @@
+     input += ch;
+     auto match = patterns_.GetMatch(input, ctx->composition());
+     if (match.found()) {
++      bool is_sbjm = boost::regex_match(engine_->schema()->schema_id(),
++                                        boost::regex("^sbjm$"));
++      bool is_sbfd = boost::regex_match(engine_->schema()->schema_id(),
++                                        boost::regex("^sbfd$"));
++      bool third_pop = ctx->get_option("third_pop");
++      bool is_buffered = ctx->get_option("is_buffered");
++      if (is_sbjm && third_pop && ctx->input().length() == 3 && islower(ch)) {
++        if (string("aeuio\\").find(ctx->input()[0]) != string::npos)
++          return kNoop;
++        else if (string("qwrtsdfgzxcvbyphjklnm").find(ch) != string::npos) {
++          ctx->ConfirmCurrentSelection();
++          if (!is_buffered) {
++            ctx->Commit();
++            ctx->Clear();
++          }
++        }
++      } else if (is_sbfd && ctx->get_option("is_delayed") &&
++                 ctx->input().length() == 3 && islower(ch)) {
++        return kNoop;
++      }
++
+       ctx->PushInput(ch);
+       return kAccepted;
+     }
+--- a/src/rime/gear/reverse_lookup_filter.cc
++++ b/src/rime/gear/reverse_lookup_filter.cc
+@@ -7,10 +7,12 @@
+ #include <rime/candidate.h>
+ #include <rime/engine.h>
+ #include <rime/schema.h>
++#include <rime/context.h>
+ #include <rime/translation.h>
+ #include <rime/dict/reverse_lookup_dictionary.h>
+ #include <rime/gear/reverse_lookup_filter.h>
+ #include <rime/gear/translator_commons.h>
++#include <boost/regex.hpp>
+ 
+ namespace rime {
+ 
+@@ -45,6 +47,7 @@
+   if (!engine_)
+     return;
+   Ticket ticket(engine_, name_space_);
++
+   if (auto c = ReverseLookupDictionary::Require("reverse_lookup_dictionary")) {
+     rev_dict_.reset(c->Create(ticket));
+     if (rev_dict_ && !rev_dict_->Load()) {
+@@ -70,7 +73,58 @@
+ }
+ 
+ void ReverseLookupFilter::Process(const an<Candidate>& cand) {
+-  if (!cand->comment().empty() && !(overwrite_comment_ || append_comment_))
++  bool is_fixed = engine_->context()->get_option("fixed") ||
++                  engine_->context()->get_option("mixed") ||
++                  engine_->context()->get_option("popping");
++  if ((!is_fixed || engine_->context()->get_option("is_hidden")) &&
++      name_space_ == "pygd_reverse_lookup" &&
++      engine_->schema()->schema_id() == "sbpy") {
++    return;
++  }
++  if ((!engine_->context()->get_option("slow_adjust") ||
++       engine_->context()->get_option("third_pop")) &&
++      name_space_ == "jmgd_reverse_lookup" &&
++      engine_->schema()->schema_id() == "sbjm") {
++    return;
++  }
++  if (!engine_->context()->get_option("is_enhanced") &&
++      name_space_ == "jmn_reverse_lookup" &&
++      engine_->schema()->schema_id() == "sbjm") {
++    return;
++  }
++  if ((!engine_->context()->get_option("is_enhanced") ||
++       engine_->context()->get_option("is_hidden")) &&
++      name_space_ == "fmjmn_reverse_lookup" &&
++      boost::regex_match(engine_->schema()->schema_id(),
++                         boost::regex("^sbf[mxd]$"))) {
++    return;
++  }
++  // if (!engine_->context()->get_option("is_enhanced") && name_space_ ==
++  // "fxjmn_reverse_lookup"
++  //	&& engine_->schema()->schema_id() == "sbfx") {
++  //	return;
++  //}
++  if (engine_->context()->input().length() == 3 &&
++      name_space_ == "fmsbb_reverse_lookup" &&
++      boost::regex_match(engine_->schema()->schema_id(),
++                         boost::regex("^sbf[mxd]$"))) {
++    return;
++  }
++  if (engine_->context()->input().length() <= 3 &&
++      boost::regex_match(name_space_,
++                         boost::regex("^f[mx]jmn_reverse_lookup$")) &&
++      boost::regex_match(engine_->schema()->schema_id(),
++                         boost::regex("^sbf[mxd]$"))) {
++    return;
++  }
++  if (!engine_->context()->get_option("is_enhanced") &&
++      name_space_ == "spjmn_reverse_lookup" &&
++      boost::regex_match(engine_->schema()->schema_id(),
++                         boost::regex("^sbzr|sbxh$"))) {
++    return;
++  }
++
++  if (!overwrite_comment_ && !cand->comment().empty())
+     return;
+   auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(cand));
+   if (!phrase)
+--- a/src/rime/gear/script_translator.cc
++++ b/src/rime/gear/script_translator.cc
+@@ -342,7 +342,7 @@
+   }
+   if (update_elements) {
+     for (const DictEntry* e : commit_entry.elements) {
+-      user_dict_->UpdateEntry(*e, 0);
++      user_dict_->UpdateEntry(*e, 1);
+     }
+   }
+   return true;
+--- a/src/rime/gear/selector.cc
++++ b/src/rime/gear/selector.cc
+@@ -13,6 +13,7 @@
+ #include <rime/menu.h>
+ #include <rime/schema.h>
+ #include <rime/gear/selector.h>
++#include <boost/regex.hpp>
+ 
+ namespace rime {
+ 
+@@ -139,20 +140,93 @@
+   int ch = key_event.keycode();
+   int index = -1;
+   const string& select_keys(engine_->schema()->select_keys());
+-  if (!select_keys.empty() && !key_event.ctrl() && ch >= 0x20 && ch < 0x7f) {
+-    size_t pos = select_keys.find((char)ch);
+-    if (pos != string::npos) {
+-      index = static_cast<int>(pos);
++
++  string schema = engine_->schema()->schema_id();
++  Composition comp = ctx->composition();
++  size_t comfirmed_pos = comp.GetConfirmedPosition();
++  size_t len = ctx->input().length() - comfirmed_pos;
++  const char c1 = ctx->input()[comfirmed_pos];
++
++  bool is_sbxlm = boost::regex_match(
++      schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh|sbpy$"));
++
++  if (!select_keys.empty() && !key_event.ctrl() && ch > 0x20 && ch < 0x7f) {
++    if (len == 1 && c1 == '\\' && string("aeuio").find(ch) != string::npos)
++      return kNoop;
++    else {
++      size_t pos = select_keys.find((char)ch);
++      if (pos != string::npos) {
++        index = static_cast<int>(pos);
++      }
+     }
+   } else if (ch >= XK_0 && ch <= XK_9)
+     index = ((ch - XK_0) + 9) % 10;
+   else if (ch >= XK_KP_0 && ch <= XK_KP_9)
+     index = ((ch - XK_KP_0) + 9) % 10;
+   if (index >= 0) {
++    if (is_sbxlm && len > 0 && islower(c1)) {
++      if (key_event.ctrl() &&
++          (ch >= XK_0 && ch <= XK_9 || ch >= XK_KP_0 && ch <= XK_KP_9))
++        ;
++      else if (boost::regex_match(schema, boost::regex("^sbpy$")))
++        ;
++      else if (len == 1)
++        return kNoop;
++      else if (string("aeuio").find(c1) != string::npos) {
++        if (string("aei").find(c1) != string::npos)
++          return kNoop;
++        else if (string("aeuio").find(ctx->input()[comfirmed_pos + 1]) !=
++                 string::npos)
++          return kNoop;
++      } else if (len == 7 && boost::regex_match(schema, boost::regex("^sbfx$")))
++        ;
++      else if (len == 6 && !boost::regex_match(schema, boost::regex("^sbfx$")))
++        ;
++      else if (len == 5 && boost::regex_match(schema, boost::regex("^sbfx$")) &&
++               current_segment.HasTag("paging"))
++        ;
++      else if (len == 4) {
++        if (current_segment.HasTag("paging"))
++          ;
++        else if (boost::regex_match(schema, boost::regex("^sbjm$")) &&
++                 string("23789").find(ctx->input()[comfirmed_pos + 2]) !=
++                     string::npos) {
++          ;
++        } else if (boost::regex_match(schema,
++                                      boost::regex("^sbjm|sbzr|sbxh$"))) {
++          return kNoop;
++        } else if (string("QWRTSDFGZXCVBYPHJKLNM")
++                       .find(ctx->input()[comfirmed_pos + 3]) != string::npos)
++          ;
++        else if (string("aeuio").find(ctx->input()[comfirmed_pos + 2]) !=
++                 string::npos)
++          ;
++        else
++          return kNoop;
++      } else
++        return kNoop;
++    }
++
+     SelectCandidateAt(ctx, index);
+     return kAccepted;
+-  }
+-  // not handled
++  }  // not handled
++     // else if (len == 4 && ctx->get_option("pro_char") &&
++     // ctx->get_option("is_delayed")
++     //    && string("qwrtsdfgzxcvbyphjklnm").find(ctx->input()[comfirmed_pos +
++     //    2]) != string::npos
++     //    && string("AEUIO").find(ch) != string::npos
++     //    && boost::regex_match(schema, boost::regex("^sbfm$"))) {
++     //    switch (ch) {
++     //    case 'A': index = 1; break;
++     //    case 'E': index = 2; break;
++     //    case 'U': index = 3; break;
++     //    case 'I': index = 4; break;
++     //    case 'O': index = 5; break;
++     //    }
++     //    SelectCandidateAt(ctx, index);
++     //    return kAccepted;
++     //}
++
+   return kNoop;
+ }
+ 
+@@ -264,4 +338,4 @@
+   return ctx->Select(page_start + index);
+ }
+ 
+-}  // namespace rime
++}  // namespace rime--- a/src/rime/gear/shape.cc
++++ b/src/rime/gear/shape.cc
+@@ -21,6 +21,8 @@
+                   [](auto ch) { return (ch < 0x20 || ch > 0x7e); })) {
+     return;
+   }
++  if (text->length() > 1)
++    return;
+   std::ostringstream oss;
+   for (char ch : *text) {
+     if (ch == 0x20) {
+@@ -45,7 +47,7 @@
+     return kNoop;
+   }
+   int ch = key_event.keycode();
+-  if (ch < 0x20 || ch > 0x7e) {
++  if (ch <= 0x20 || ch > 0x7e) {
+     return kNoop;
+   }
+   string wide(1, ch);
+--- a/src/rime/gear/speller.cc
++++ b/src/rime/gear/speller.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2011-10-27 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <utility>
+ #include <rime/candidate.h>
+ #include <rime/common.h>
+@@ -98,8 +99,7 @@
+ }
+ 
+ ProcessResult Speller::ProcessKeyEvent(const KeyEvent& key_event) {
+-  if (key_event.release() || key_event.ctrl() || key_event.alt() ||
+-      key_event.super())
++  if (key_event.release() || key_event.ctrl() || key_event.alt())
+     return kNoop;
+   int ch = key_event.keycode();
+   if (ch < 0x20 || ch >= 0x7f)  // not a valid key for spelling
+@@ -110,9 +110,424 @@
+     return kNoop;
+   Context* ctx = engine_->context();
+   bool is_initial = belongs_to(ch, initials_);
++
++  string schema = engine_->schema()->schema_id();
++  Composition comp = ctx->composition();
++  size_t comfirmed_pos = comp.GetConfirmedPosition();
++  size_t len = ctx->input().length() - comfirmed_pos;
++  const char c1 = ctx->input()[comfirmed_pos];
++  bool is_sbxlm = boost::regex_match(
++      schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh|sbpy$"));
++  bool pro_char =
++      ctx->get_option("pro_char") &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbzr|sbxh$"));
++  bool is_buffered =
++      ctx->get_option("is_buffered") &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh$"));
++  bool is_enhanced =
++      ctx->get_option("is_enhanced") &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbjm|sbzr|sbxh$"));
++  bool no_num_pop =
++      ctx->get_option("no_num_pop") &&
++      boost::regex_match(schema, boost::regex("^sbf[md]|sbjm|sbzr|sbxh$"));
++  bool third_pop = ctx->get_option("third_pop") &&
++                   boost::regex_match(schema, boost::regex("^sbjm$"));
++  bool is_popped = (ctx->get_option("mixed") || ctx->get_option("popping")) &&
++                   boost::regex_match(schema, boost::regex("^sbpy$")) &&
++                   belongs_to(c1, initials_);
++  bool is_editable = is_popped && len >= 4 && !is_initial;
++
++  // if (ctx->input().length() == 1 && ctx->input()[0] == 'e' && is_sbxlm
++  //	&& string("qwrtsdfgzxcvbyphjklnm").find(ch) != string::npos) {
++  //	ctx->set_option("is_buffered", true);
++  //	ctx->Clear();
++  //}
++
+   if (!is_initial && expecting_an_initial(ctx, alphabet_, finals_)) {
+     return kNoop;
+   }
++
++  if (len == 1 && !islower(c1) && is_sbxlm) {
++    ctx->ConfirmCurrentSelection();
++    if (!is_buffered) {
++      ctx->Commit();
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (is_initial && pro_char && !ctx->get_option("is_delayed") && 2 == len &&
++      is_sbxlm && belongs_to(c1, initials_)) {
++    ctx->ConfirmCurrentSelection();
++    if (!is_buffered) {
++      ctx->Commit();
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (isupper(ch) && pro_char && !ctx->get_option("is_delayed") && 2 == len &&
++      is_sbxlm && belongs_to(c1, initials_)) {
++    ctx->PushInput(tolower(ch));
++    return kAccepted;
++  }
++
++  if (string("AEUIO").find(ch) != string::npos && 2 == len &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    ctx->PushInput(tolower(ch));
++    return kAccepted;
++  }
++
++  if (2 == len && belongs_to(c1, initials_) && isupper(ch) &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    ctx->PushInput(tolower(ch));
++    ctx->ConfirmCurrentSelection();
++    if (!is_buffered) {
++      ctx->Commit();
++    }
++    return kAccepted;
++  }
++
++  if (3 == len && belongs_to(c1, initials_) &&
++      string("qwrtsdfgzxcvbyphjklnm").find(ctx->input()[comfirmed_pos + 2]) !=
++          string::npos &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    if (string("qwrtsdfgzxcvbyphjklnm").find(ch) != string::npos ||
++        string("aeuio").find(ch) != string::npos &&
++            ctx->get_option("fast_pop")) {
++      if (is_buffered) {
++        ctx->set_caret_pos(ctx->caret_pos() - 1);
++        ctx->ConfirmCurrentSelection();
++        ctx->set_caret_pos(ctx->caret_pos() + 1);
++      } else {
++        string rest = ctx->input().substr(2, 1);
++        ctx->set_input(ctx->input().substr(0, 2));
++        ctx->ConfirmCurrentSelection();
++        ctx->Commit();
++        ctx->set_input(rest);
++      }
++      ctx->PushInput(ch);
++      return kAccepted;
++    }
++    // else if (isdigit(ch) && ctx->get_option("is_enhanced")) {
++    //	ctx->PushInput(ch);
++    //	return kAccepted;
++    //}
++    else if (string("23789").find(ch) != string::npos &&
++             ctx->get_option("fast_pop")) {
++      ctx->PushInput(ch);
++      return kAccepted;
++    }
++  }
++
++  if (3 == len && belongs_to(c1, initials_) && ctx->get_option("pro_char") &&
++      ctx->get_option("is_delayed") &&
++      string("qwrtsdfgzxcvbyphjklnm").find(ctx->input()[comfirmed_pos + 2]) !=
++          string::npos &&
++      boost::regex_match(schema, boost::regex("^sbfd$"))) {
++    if (islower(ch)) {
++      if (is_buffered) {
++        ctx->set_caret_pos(ctx->caret_pos() - 1);
++        ctx->ConfirmCurrentSelection();
++        ctx->set_caret_pos(ctx->caret_pos() + 1);
++      } else {
++        string rest = ctx->input().substr(2, 1);
++        ctx->set_input(ctx->input().substr(0, 2));
++        ctx->ConfirmCurrentSelection();
++        ctx->Commit();
++        ctx->set_input(rest);
++      }
++      ctx->PushInput(ch);
++      return kAccepted;
++    } else if (isupper(ch)) {
++      ctx->PushInput(tolower(ch));
++      return kAccepted;
++    }
++  }
++
++  if (4 == len && belongs_to(c1, initials_) && islower(ch) &&
++      string("1234567890").find(ctx->input()[comfirmed_pos + 2]) !=
++          string::npos &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    if (is_buffered) {
++      ctx->ConfirmCurrentSelection();
++    } else {
++      ctx->Commit();
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (4 == len && belongs_to(c1, initials_) && islower(ch) &&
++      ctx->get_option("pro_char") && ctx->get_option("is_delayed") &&
++      string("qwrtsdfgzxcvbyphjklnm").find(ctx->input()[comfirmed_pos + 2]) !=
++          string::npos &&
++      boost::regex_match(schema, boost::regex("^sbfm$"))) {
++    if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 2);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 2);
++    } else {
++      string rest = ctx->input().substr(2, 2);
++      ctx->set_input(ctx->input().substr(0, 2));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (isdigit(ch) && !ctx->get_option("is_enhanced") && 1 <= len &&
++      belongs_to(c1, initials_) &&
++      boost::regex_match(
++          schema,
++          boost::regex(
++              "^sbf[mxd]|sbjm|sbzr|sbxh|zrzdy|xhzdy|fmzdy|fxzdy|jmzdy$"))) {
++    return kNoop;
++  }
++
++  if (isdigit(ch) && is_enhanced && 3 == len && belongs_to(c1, initials_) &&
++      !no_num_pop &&
++      string("aeuio1234567890").find(ctx->input()[comfirmed_pos + 2]) ==
++          string::npos) {
++    // if (string("aeuio").find(ctx->input()[comfirmed_pos + 1]) ==
++    // string::npos) { 	if (is_buffered) {
++    // ctx->set_caret_pos(ctx->caret_pos()
++    // -
++    // 2); 		ctx->ConfirmCurrentSelection();
++    // ctx->set_caret_pos(ctx->caret_pos() + 2);
++    //	}
++    //	else {
++    //		string rest = ctx->input().substr(1, 2);
++    //		ctx->set_input(ctx->input().substr(0, 1));
++    //		ctx->ConfirmCurrentSelection();
++    //		ctx->Commit();
++    //		ctx->set_input(rest);
++    //	}
++    //}
++    // else {
++    if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 1);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 1);
++    } else {
++      string rest = ctx->input().substr(2, 1);
++      ctx->set_input(ctx->input().substr(0, 2));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++    }
++    //}
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (isdigit(ch) && is_enhanced && 4 == len && belongs_to(c1, initials_) &&
++      !no_num_pop &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbzr|sbxh|sbjm$")) &&
++      islower(ctx->input()[comfirmed_pos + 1]) &&
++      string("aeuio").find(ctx->input()[comfirmed_pos + 2]) == string::npos &&
++      islower(ctx->input()[comfirmed_pos + 3])) {
++    if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 2);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 2);
++    } else {
++      string rest = ctx->input().substr(2, 2);
++      ctx->set_input(ctx->input().substr(0, 2));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (string("AEUIO").find(ch) != string::npos && 3 == len &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbzr|sbxh$"))) {
++    if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 2);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 2);
++    } else {
++      string rest = ctx->input().substr(1, 2);
++      ctx->set_input(ctx->input().substr(0, 1));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++    }
++    ctx->PushInput(tolower(ch));
++    return kAccepted;
++  }
++
++  if (is_initial && 3 == len && belongs_to(c1, initials_) &&
++      (third_pop && boost::regex_match(schema, boost::regex("^sbjm$"))) &&
++      string("aeuio").find(ch) == string::npos) {
++    ctx->ConfirmCurrentSelection();
++    if (!is_buffered) {
++      ctx->Commit();
++    }
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (3 == len && belongs_to(c1, initials_) &&
++      (third_pop && boost::regex_match(schema, boost::regex("^sbjm$")))) {
++    if (isupper(ch)) {
++      ctx->PushInput(tolower(ch));
++      return kAccepted;
++    }
++
++    if (string("qwrtsdfgzxcvbyphjklnm").find(ch) != string::npos) {
++      ctx->ConfirmCurrentSelection();
++      if (!is_buffered) {
++        ctx->Commit();
++      }
++      ctx->PushInput(ch);
++      return kAccepted;
++    }
++  }
++
++  if (isupper(ch) && is_sbxlm && 3 >= len && belongs_to(c1, initials_)) {
++    ctx->ConfirmCurrentSelection();
++    if (!is_buffered)
++      ctx->Commit();
++    ctx->PushInput(tolower(ch));
++    return kAccepted;
++  }
++
++  if (is_popped &&
++      (ctx->OkSsss() || ctx->OkSssy() || ctx->OkSsy() || ctx->OkSy()) &&
++      string("qwrtsdfgzxcvbyphjklnm").find(ch) != string::npos &&
++      ctx->input().length() == ctx->caret_pos()) {
++    if (!is_buffered)
++      ctx->ConfirmCurrentSelection();  // don't use commit for ScriptTranslator
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (is_editable) {
++    string input = ctx->input();
++    size_t i = 0;
++    auto caret_pos = ctx->caret_pos();
++    if (string("aeuio").find(input[comfirmed_pos + len - 1]) != string::npos &&
++        string("aeuio").find(input[comfirmed_pos + len - 2]) != string::npos &&
++        string("aeuio").find(input[comfirmed_pos + len - 3]) == string::npos &&
++        (caret_pos == input.length() || caret_pos == comfirmed_pos + 5)) {
++      for (i = 1; i < 6; i++) {
++        if (string("aeuio").find(input[comfirmed_pos + i]) == string::npos)
++          break;
++      }
++      if (i == 5 &&
++          string("aeuio").find(input[comfirmed_pos + 4]) != string::npos) {
++        ctx->ConfirmCurrentSelection();
++        if (input.length() == comfirmed_pos + i + 3)
++          ctx->set_caret_pos(comfirmed_pos + i + 3);
++        else if (string("aeuio").find(input[comfirmed_pos + i + 1]) ==
++                 string::npos)
++          ctx->set_caret_pos(comfirmed_pos + i + 1);
++        else {
++          for (int j = 2; j < 6; j++) {
++            if (string("aeuio").find(input[comfirmed_pos + i + j]) ==
++                string::npos) {
++              ctx->set_caret_pos(comfirmed_pos + i + j);
++              break;
++            }
++          }
++        }
++        ctx->PushInput(ch);
++        ctx->set_caret_pos(input.length() + 1);
++        return kAccepted;
++      }
++      if (i < 5) {
++        if (caret_pos == comfirmed_pos + 5 && caret_pos != input.length())
++          ctx->set_caret_pos(comfirmed_pos + 5);
++        else
++          ctx->set_caret_pos(comfirmed_pos + i);
++        ctx->PushInput(ch);
++        if (i < 4) {
++          if (caret_pos == comfirmed_pos + 5 && caret_pos != input.length())
++            ctx->set_caret_pos(comfirmed_pos + i + 3);
++          else
++            ctx->set_caret_pos(comfirmed_pos + caret_pos + i);
++        }
++        return kAccepted;
++      }
++    }
++  }
++
++  if (4 == len && belongs_to(c1, initials_) &&
++      boost::regex_match(schema, boost::regex("^sbfx$")) &&
++      isdigit(ctx->input()[comfirmed_pos + 3])) {
++    if (string("aeuio").find(ch) == string::npos) {
++      ctx->ConfirmCurrentSelection();
++      if (!is_buffered) {
++        ctx->Commit();
++      }
++    }
++    if (isdigit(ch))
++      return kNoop;
++    ctx->PushInput(ch);
++    return kAccepted;
++  }
++
++  if (4 == len && (isupper(ch) || !ctx->HasMenu()) &&
++      belongs_to(c1, initials_) &&
++      string("aeuio").find(ctx->input()[comfirmed_pos + 2]) == string::npos &&
++      boost::regex_match(schema, boost::regex("^sbf[mxd]|sbzr|sbxh|sbjm$"))) {
++    if (isupper(ch) && ctx->get_option("pro_char") &&
++        ctx->get_option("is_delayed") &&
++        boost::regex_match(schema, boost::regex("^sbfm$"))) {
++      if (string("AEUIO").find(ch) == string::npos) {
++        ctx->ConfirmCurrentSelection();
++        ctx->Commit();
++      }
++      ctx->PushInput(tolower(ch));
++      return kAccepted;
++    }
++    if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 2);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 2);
++    } else {
++      string rest = ctx->input().substr(2, 2);
++      ctx->set_input(ctx->input().substr(0, 2));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++    }
++    ctx->PushInput(tolower(ch));
++    if (boost::regex_match(schema, boost::regex("^sbfx$"))) {
++      ctx->ConfirmCurrentSelection();
++      if (is_buffered) {
++        ctx->Commit();
++      }
++    }
++    return kAccepted;
++  }
++
++  if (5 == len && isupper(ch) && belongs_to(c1, initials_) &&
++      string("aeuio").find(ctx->input()[comfirmed_pos + 2]) == string::npos &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    if (string("AEUIO").find(ch) == string::npos)
++      ctx->PushInput(tolower(ch));
++    else if (is_buffered) {
++      ctx->set_caret_pos(ctx->caret_pos() - 3);
++      ctx->ConfirmCurrentSelection();
++      ctx->set_caret_pos(ctx->caret_pos() + 3);
++    } else {
++      string rest = ctx->input().substr(2, 3);
++      ctx->set_input(ctx->input().substr(0, 2));
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++      ctx->set_input(rest);
++      ctx->ConfirmCurrentSelection();
++      ctx->Commit();
++    }
++    return kAccepted;
++  }
++
+   // handles input beyond max_code_length when auto_select is false.
+   if (is_initial && AutoSelectAtMaxCodeLength(ctx)) {
+     DLOG(INFO) << "auto-select at max code length.";
+@@ -142,6 +557,7 @@
+   } else if (auto_clear_ == kClearAuto && AutoClear(ctx)) {
+     DLOG(INFO) << "auto-clear when no candidate.";
+   }
++
+   return kAccepted;
+ }
+ 
+@@ -151,7 +567,8 @@
+   if (!ctx->HasMenu())
+     return false;
+   auto cand = ctx->GetSelectedCandidate();
+-  if (cand && reached_max_code_length(cand, max_code_length_) &&
++  int mcl = ctx->get_option("_auto_commit") ? max_code_length_ : 255;
++  if (cand && reached_max_code_length(cand, mcl) &&
+       is_auto_selectable(cand, ctx->input(), delimiters_)) {
+     ctx->ConfirmCurrentSelection();
+     return true;
+@@ -189,7 +606,7 @@
+ bool Speller::AutoSelectPreviousMatch(Context* ctx, Segment* previous_segment) {
+   if (!auto_select_)
+     return false;
+-  if (max_code_length_ > 0 || !auto_select_pattern_.empty())
++  if (!auto_select_pattern_.empty())
+     return false;
+   if (ctx->HasMenu())  // if and only if current conversion fails
+     return false;
+@@ -199,8 +616,35 @@
+   size_t end = previous_segment->end;
+   string input = ctx->input();
+   string converted = input.substr(0, end);
+-  if (is_auto_selectable(previous_segment->GetSelectedCandidate(), converted,
+-                         delimiters_)) {
++  auto cand = previous_segment->GetSelectedCandidate();
++
++  string schema = engine_->schema()->schema_id();
++  Composition comp = ctx->composition();
++  size_t comfirmed_pos = comp.GetConfirmedPosition();
++  size_t len = ctx->input().length() - comfirmed_pos;
++
++  if (5 == len && is_table_entry(cand) &&
++      string("QWRTSDFGZXCVBYPHJKLNM").find(input[comfirmed_pos + 3]) ==
++          string::npos &&
++      !(string("aeuio").find(input[comfirmed_pos + 1]) != string::npos &&
++        string("aeuio").find(input[comfirmed_pos + 2]) != string::npos) &&
++      !(string("aeuio").find(input[comfirmed_pos + 1]) == string::npos &&
++        string("aeuio").find(input[comfirmed_pos + 2]) != string::npos) &&
++      boost::regex_match(schema, boost::regex("^sbfx$"))) {
++    return FindEarlierMatch(ctx, start, end - 1);
++  } else if (5 == len && is_table_entry(cand) &&
++             string("aeuio").find(input[comfirmed_pos + 4]) != string::npos &&
++             !(string("aeuio").find(input[comfirmed_pos + 1]) != string::npos &&
++               string("qwrtsdfgzxcvbyphjklnm").find(input[comfirmed_pos + 2]) ==
++                   string::npos) &&
++             !(string("aeuio").find(input[comfirmed_pos + 1]) == string::npos &&
++               string("qwrtsdfgzxcvbyphjklnm").find(input[comfirmed_pos + 2]) ==
++                   string::npos) &&
++             boost::regex_match(schema,
++                                boost::regex("^sbf[md]|sbzr|sbxh|sbjm$"))) {
++    return FindEarlierMatch(ctx, start, end - 1);
++  } else if (is_auto_selectable(previous_segment->GetSelectedCandidate(),
++                                converted, delimiters_)) {
+     // reuse previous match
+     ctx->composition().pop_back();
+     ctx->composition().push_back(std::move(*previous_segment));
+@@ -217,9 +661,10 @@
+ }
+ 
+ bool Speller::AutoClear(Context* ctx) {
++  int mcl = ctx->get_option("_auto_commit") ? max_code_length_ : 255;
+   if (!ctx->HasMenu() && auto_clear_ > kClearNone &&
+-      (auto_clear_ != kClearMaxLength || max_code_length_ == 0 ||
+-       ctx->input().length() >= (size_t)max_code_length_)) {
++      (auto_clear_ != kClearMaxLength || mcl == 0 ||
++       ctx->input().length() >= (size_t)mcl)) {
+     ctx->Clear();
+     return true;
+   }
+@@ -242,8 +687,8 @@
+       // select previous match
+       if (ctx->get_option("_auto_commit")) {
+         ctx->Commit();
+-        string rest = input.substr(end);
+-        ctx->set_input(rest);
++        ctx->Clear();
++        ctx->set_input(input.substr(end));
+         end = 0;
+       } else {
+         ctx->ConfirmCurrentSelection();
+--- a/src/rime/gear/table_translator.cc
++++ b/src/rime/gear/table_translator.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2011-07-10 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <boost/algorithm/string.hpp>
+ #include <boost/range/adaptor/reversed.hpp>
+ #include <cmath>
+@@ -87,7 +88,7 @@
+   if (phrase) {
+     phrase->set_comment(comment);
+     phrase->set_preedit(preedit_);
+-    phrase->set_quality(std::exp(e->weight) + options_->initial_quality() +
++    phrase->set_quality(exp(e->weight) + options_->initial_quality() +
+                         (incomplete ? -1 : 0) + (is_user_phrase ? 0.5 : 0));
+   }
+   return phrase;
+@@ -221,6 +222,7 @@
+     config->GetBool(name_space_ + "/enable_encoder", &enable_encoder_);
+     config->GetBool(name_space_ + "/encode_commit_history",
+                     &encode_commit_history_);
++    config->GetBool(name_space_ + "/stop_change", &stop_change_);
+     config->GetInt(name_space_ + "/max_phrase_length", &max_phrase_length_);
+     config->GetInt(name_space_ + "/max_homographs", &max_homographs_);
+     if (enable_sentence_ || sentence_over_completion_ ||
+@@ -255,23 +257,103 @@
+ 
+   const string& preedit(input);
+   string code = input;
++  auto ctx = engine_->context();
+   boost::trim_right_if(code, boost::is_any_of(delimiters_));
+ 
+   an<Translation> translation;
+-  if (enable_completion_) {
++  if (dict_ && dict_->loaded() &&
++          (!ctx->get_option("is_enhanced") &&
++               boost::regex_match(
++                   dict_->name(),
++                   boost::regex("^fmn|fxn|fmnts|spn||spnts|jmn|jmnts$")) ||
++           ctx->get_option("third_pop") &&
++               boost::regex_match(dict_->name(),
++                                  boost::regex("^sss|jm3|jmsbb$"))) ||
++      !ctx->get_option("slow_adjust") &&
++          boost::regex_match(dict_->name(), boost::regex("^jm3|jmsbb$")) ||
++      ctx->get_option("slow_adjust") &&
++          (boost::regex_match(dict_->name(), boost::regex("^jmsbb$")) &&
++           code.length() == 1))
++    ;
++  // else if (boost::regex_match(dict_->name(),
++  // boost::regex("^zrzdy|xhzdy|fmzdy|fxzdy|jmzdy$")) && code.length() == 1)
++  //	;
++  else if (ctx->get_option("fast_pop") && !ctx->get_option("is_enhanced") &&
++           engine_->schema()->schema_id() == "sbfx" &&
++           boost::regex_match(dict_->name(), boost::regex("^fmn|fmnts|fxn$")))
++    ;
++  else if (boost::regex_match(dict_->name(), boost::regex("^sbs_b|sps_b$")) &&
++           code.length() < 3 && !ctx->get_option("is_hidden"))
++    ;
++  else if (boost::regex_match(dict_->name(),
++                              boost::regex("^s_b|sbs_b|sps_b$")) &&
++           engine_->schema()->schema_id() != "sbjm" &&
++           code.length() < dict_->name().length() &&
++           ctx->get_option("is_hidden"))
++    ;
++  else if (ctx->get_option("is_enhanced") && ctx->get_option("is_hidden") &&
++           boost::regex_match(dict_->name(),
++                              boost::regex("^jmnts|fmnts|spnts$")))
++    ;
++  else if (!ctx->get_option("is_enhanced") &&
++           engine_->schema()->schema_id() == "sbjm" &&
++           boost::regex_match(dict_->name(), boost::regex("^sbjf$")))
++    ;
++  else if (boost::regex_match(dict_->name(), boost::regex("^fxn$")) &&
++           code.length() < 3)
++    ;
++  else if (!(ctx->get_option("fixed") || ctx->get_option("mixed") ||
++             ctx->get_option("popping")) &&
++           engine_->schema()->schema_id() == "sbpy" &&
++           boost::regex_match(dict_->name(),
++                              boost::regex("^pygd|pygd_lookup$")))
++    ;
++  else if (!ctx->get_option("is_enhanced") &&
++           engine_->schema()->schema_id() == "sbjm" &&
++           boost::regex_match(dict_->name(), boost::regex("^jmn|jmn_lookup$")))
++    ;
++  else if (enable_completion_) {
+     translation = Cached<LazyTableTranslation>(this, code, segment.start,
+                                                segment.start + input.length(),
+                                                preedit, enable_user_dict);
+   } else {
+     DictEntryIterator iter;
+-    if (dict_ && dict_->loaded()) {
++    if (dict_ && dict_->loaded() &&
++        !boost::regex_match(dict_->name(), boost::regex("^sbjm|sbzr|sbxh$"))) {
+       dict_->LookupWords(&iter, code, false, 0, &blacklist());
+     }
+     UserDictEntryIterator uter;
+     if (enable_user_dict) {
+-      user_dict_->LookupWords(&uter, code, false);
++      if (!ctx->get_option("is_enhanced") &&
++          boost::regex_match(dict_->name(), boost::regex("^sbjm$")) &&
++          ((code.length() == 3 &&
++            string("1234567890").find(code[2]) != string::npos) ||
++           (code.length() == 2 &&
++            string("1234567890").find(code[1]) != string::npos)))
++        ;
++      else if (boost::regex_match(dict_->name(), boost::regex("^sbjm$")) &&
++               code.length() == 3) {
++        if (ctx->get_option("third_pop"))
++          user_dict_->LookupWords(&uter, code, false);
++        else if (!ctx->get_option("slow_adjust") &&
++                 string("aeuio").find(code[2]) != string::npos)
++          user_dict_->LookupWords(&uter, code, false);
++        else
++          ;
++      } else
++        user_dict_->LookupWords(&uter, code, false);
+       if (encoder_ && encoder_->loaded()) {
+-        encoder_->LookupPhrases(&uter, code, false);
++        if (boost::regex_match(user_dict_->name(),
++                               boost::regex("^sbjm|sbfx$")) &&
++            (code.length() < 3 ||
++             (code.length() == 3 && uter.cache_size() == 1)))
++          ;  // do nothing
++        else if (!ctx->get_option("third_pop") &&
++                 boost::regex_match(dict_->name(), boost::regex("^sbjm$")) &&
++                 code.length() == 3)
++          ;
++        else
++          encoder_->LookupPhrases(&uter, code, false);
+       }
+     }
+     if (!iter.exhausted() || !uter.exhausted())
+@@ -281,8 +363,7 @@
+   }
+   if (translation) {
+     bool filter_by_charset =
+-        enable_charset_filter_ &&
+-        !engine_->context()->get_option("extended_charset");
++        enable_charset_filter_ && !ctx->get_option("extended_charset");
+     if (filter_by_charset) {
+       translation = New<CharsetFilterTranslation>(translation);
+     }
+@@ -311,16 +392,30 @@
+ bool TableTranslator::Memorize(const CommitEntry& commit_entry) {
+   if (!user_dict_)
+     return false;
++  if (stop_change_)
++    return false;
+   for (const DictEntry* e : commit_entry.elements) {
+     if (is_constructed(e)) {
+       DictEntry blessed(*e);
+       UnityTableEncoder::RemovePrefix(&blessed.custom_code);
+       user_dict_->UpdateEntry(blessed, 1);
+-    } else {
++    } else if (boost::regex_match(user_dict_->name(),
++                                  boost::regex("^sbf[mxd]$")) &&
++               1 == utf8::unchecked::distance(
++                        e->text.c_str(), e->text.c_str() + e->text.length())) {
++      ;  // no change for chars
++    } else if (boost::regex_match(user_dict_->name(),
++                                  boost::regex("^sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++               e->preedit.length() < 4)
++      ;  // no change when size is below 4
++    else {
+       user_dict_->UpdateEntry(*e, 1);
+     }
+   }
+   if (encoder_ && encoder_->loaded()) {
++    Context* ctx = engine_->context();
++    if (ctx->get_option("is_buffered") && !ctx->get_option("_is_buffered"))
++      return false;
+     if (commit_entry.elements.size() > 1) {
+       encoder_->EncodePhrase(commit_entry.text, "1");
+     }
+@@ -333,18 +428,43 @@
+           ++it;
+         }
+         string phrase;
++        size_t pos;
+         for (; it != history.rend(); ++it) {
+           if (it->type != "table" && it->type != "user_table" &&
+-              it->type != "sentence" && it->type != "uniquified")
++              it->type != "sentence" && it->type != "simplified" &&
++              it->type != "uniquified" && it->type != "completion" &&
++              it->type != "raw")
+             break;
++          if (it->type == "raw") {
++            if (it->text.empty())
++              continue;
++            else
++              break;
++          }
+           if (phrase.empty()) {
+             phrase = it->text;  // last word
++            pos = phrase.find_last_of(' ');
++            if (boost::regex_match(
++                    user_dict_->name(),
++                    boost::regex("^pygd|sbjm|sbzr|sbxh|sbf[mxd]$")) &&
++                pos != string::npos) {
++              phrase = phrase.substr(pos + 1);
++            }
+             continue;
+           }
+-          phrase = it->text + phrase;  // prepend another word
++          pos = it->text.find_last_of(' ');
++          if (boost::regex_match(
++                  user_dict_->name(),
++                  boost::regex("^pygd|sbjm||sbzr|sbxh|sbf[mxd]$")) &&
++              pos != string::npos) {
++            phrase = it->text.substr(pos + 1) + phrase;
++          } else {
++            phrase = it->text + phrase;  // prepend another word
++          }
+           size_t phrase_length = utf8::unchecked::distance(
+               phrase.c_str(), phrase.c_str() + phrase.length());
+-          if (static_cast<int>(phrase_length) > max_phrase_length_)
++          if (static_cast<int>(phrase_length) > max_phrase_length_ &&
++              !engine_->context()->get_option("is_buffered"))
+             break;
+           DLOG(INFO) << "phrase: " << phrase;
+           encoder_->EncodePhrase(phrase, "0");
+@@ -403,6 +523,7 @@
+   an<Sentence> sentence_;
+   DictEntryCollector collector_;
+   UserDictEntryCollector user_phrase_collector_;
++  size_t user_phrase_index_ = 0;
+   string input_;
+   size_t start_;
+ };
+@@ -485,12 +606,13 @@
+   // split syllables
+   size_t pos = 0;
+   for (int len : sentence_->word_lengths()) {
+-    if (pos > 0 && delimiters.find(preedit[pos - 1]) == string::npos) {
++    if (pos > 0 && delimiters.find(input_[pos - 1]) == string::npos) {
+       preedit.insert(pos, 1, ' ');
+       ++pos;
+     }
+     pos += len;
+   }
++
+   translator_->preedit_formatter().Apply(&preedit);
+   sentence_->set_preedit(preedit);
+ }
+@@ -528,14 +650,14 @@
+ }
+ 
+ template <class Iter>
+-inline static void collect_entries(DictEntryList& entries,
++inline static void collect_entries(DictEntryList& dest,
+                                    Iter& iter,
+                                    size_t max_entries) {
+-  if (entries.size() < max_entries && !iter.exhausted()) {
+-    entries.push_back(iter.Peek());
++  if (dest.size() < max_entries && !iter.exhausted()) {
++    dest.push_back(iter.Peek());
+     // alters iter if collecting more than 1 entries
+-    while (entries.size() < max_entries && iter.Next()) {
+-      entries.push_back(iter.Peek());
++    while (dest.size() < max_entries && iter.Next()) {
++      dest.push_back(iter.Peek());
+     }
+   }
+ }
+@@ -594,6 +716,7 @@
+           break;
+       }
+     }
++
+     if (encoder_ && encoder_->loaded()) {
+       UnityTableEncoder::AddPrefix(&active_key);
+       for (size_t len = 1; len <= active_input.length(); ++len) {
+@@ -632,6 +755,7 @@
+           break;
+       }
+     }
++
+     if (dict_ && dict_->loaded()) {
+       vector<Prism::Match> matches;
+       dict_->prism()->CommonPrefixSearch(input.substr(start_pos), &matches);
+--- a/src/rime/gear/table_translator.h
++++ b/src/rime/gear/table_translator.h
+@@ -43,6 +43,7 @@
+   bool enable_sentence_ = true;
+   bool sentence_over_completion_ = false;
+   bool encode_commit_history_ = true;
++  bool stop_change_ = false;
+   int max_phrase_length_ = 5;
+   int max_homographs_ = 1;
+   the<Poet> poet_;
+--- a/src/rime/gear/translator_commons.h
++++ b/src/rime/gear/translator_commons.h
+@@ -69,6 +69,7 @@
+          const an<DictEntry>& entry)
+       : Candidate(type, start, end), language_(language), entry_(entry) {}
+   const string& text() const { return entry_->text; }
++  string& custom_code() const { return entry_->custom_code; }
+   string comment() const { return entry_->comment; }
+   string preedit() const { return entry_->preedit; }
+   void set_comment(const string& comment) { entry_->comment = comment; }
+--- a/src/rime/gear/unity_table_encoder.cc
++++ b/src/rime/gear/unity_table_encoder.cc
+@@ -4,6 +4,7 @@
+ //
+ // 2013-08-31 GONG Chen <chen.sst@gmail.com>
+ //
++#include <boost/regex.hpp>
+ #include <boost/algorithm/string.hpp>
+ #include <rime/dict/dict_settings.h>
+ #include <rime/dict/user_dictionary.h>
+@@ -75,6 +76,15 @@
+                                         string* resume_key) {
+   if (!user_dict_)
+     return 0;
++  if (boost::regex_match(user_dict_->name(), boost::regex("^sbjm|sbfx$")) &&
++      input.length() < 3) {
++    return 0;
++  } else if (boost::regex_match(user_dict_->name(),
++                                boost::regex("^sbzr|sbxh|sbf[md]$")) &&
++             input.length() < 4) {
++    return 0;
++  }
++
+   return user_dict_->LookupWords(result, kEncodedPrefix + input, predictive,
+                                  limit, resume_key);
+ }
+--- a/src/rime_api_impl.cc
++++ b/src/rime_api_impl.cc
+@@ -3,6 +3,7 @@
+ 
+ #include "rime_api.h"
+ 
++#include <boost/regex.hpp>
+ #include <rime/common.h>
+ #include <rime/composition.h>
+ #include <rime/config.h>
+@@ -257,6 +258,16 @@
+       for (const an<Candidate>& cand : page->candidates) {
+         RimeCandidate* dest = &context->menu.candidates[i++];
+         rime_candidate_copy(dest, cand);
++        if (schema && boost::regex_match(schema->schema_id(),
++            boost::regex("^(sbpy|sbjm|sbzr|sbxh|sbf[mxd])$"))) {
++          const string& text = cand->text();
++          const size_t separator = text.find_last_of(' ');
++          if (separator != string::npos) {
++            const string visible = text.substr(separator + 1);
++            // Reuse the exact-sized original allocation (visible is shorter).
++            std::memcpy(dest->text, visible.c_str(), visible.size() + 1);
++          }
++        }
+       }
+       if (schema) {
+         const string& select_keys(schema->select_keys());

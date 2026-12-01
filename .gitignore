@@ -1,0 +1,42 @@
+.DS_Store
+.build
+.swiftpm
+.netrc
+/lib
+.vscode
+.plum
+.deps
+.HamsterInputSchemas
+# Generated archives are ignored except the two required Xcode resource inputs.
+Resources/SharedSupport/*.zip
+*.zip
+*.tgz
+# CocoaPods are resolved in CI from Podfile.lock; never commit generated Pods.
+/Pods/
+!Resources/SharedSupport/SharedSupport.zip
+!Resources/SharedSupport/rime-ice.zip
+
+
+# xcode gitignore
+# https://github.com/github/gitignore/blob/main/Global/Xcode.gitignore
+## User settings
+xcuserdata/
+## Xcode 8 and earlier
+*.xcscmblueprint
+*.xccheckout
+.history
+.HamsterInputSchemas/
+.tmp
+package/
+*.xcframework
+
+# Unsealed conflict history is retained locally, never a build/upload source.
+/vendor/rime-sbxlm-adaptation/
+/__pycache__/
+**/__pycache__/
+*.pyc
+LOCAL-CHECK.json
+
+# VueJS
+/Packages/HamsterFileServer/Front/node_modules
+/Packages/HamsterFileServer/Front/dist/*

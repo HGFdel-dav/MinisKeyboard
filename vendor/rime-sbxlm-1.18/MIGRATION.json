@@ -1,0 +1,183 @@
+{
+  "format": 1,
+  "status": "SOURCE_MIGRATED_NOT_COMPILED",
+  "base_commit": "492eec0fb6201fa0cf07fe0efd817398392525aa",
+  "fork_commit": "2e5e293fedbbf7b7e04fbf75e1c2824eeca42dd0",
+  "conflicts_remaining": 0,
+  "files": {
+    "src/rime/algo/encoder.cc": {
+      "sha256": "dbc66237e013bef0f78e0423e3ad3795fb987ca9c8bf035ef564f47cc1f15c7f",
+      "base_sha256": "86cb167276ce1f34e50dadcdab6390545d658e3e46eb2e794202b387120ce981",
+      "bytes": 12625
+    },
+    "src/rime/algo/encoder.h": {
+      "sha256": "e951e418900c2131cf33f5c231650258e3d91e9104f28daccecf817a9962f611",
+      "base_sha256": "18e6486cc01ba3123c1aba280b7dd995f8cf6fb6e7b6f5b6ae4e5c2f58963e29",
+      "bytes": 3624
+    },
+    "src/rime/composition.cc": {
+      "sha256": "701a4afe7a0e166adeddc55139c645b931a6e663fd46460330736b76582a6e53",
+      "base_sha256": "0908cb1eb720920664dc478787de6d7b840f12d4c2bf9ec01df6bff171ccdf56",
+      "bytes": 6984
+    },
+    "src/rime/context.cc": {
+      "sha256": "c1843fa2ee59b1d5aa76e5d08a079617b15c9a522cfbeacb89a46041231e84d6",
+      "base_sha256": "9efe35f190be00af9510c3254cfa26f51b1a98145d21c018ba39918c11295ab6",
+      "bytes": 20014
+    },
+    "src/rime/context.h": {
+      "sha256": "2cbe12c57a82504f2c7cc15771adc0e4591eafa61875073fd5b07d9a36add0a0",
+      "base_sha256": "0aa01d619349785e49802437e0985f26da4bd95badd02d483992e4603f243951",
+      "bytes": 4396
+    },
+    "src/rime/dict/user_dictionary.cc": {
+      "sha256": "fbd5cf82cc59e80be307bfddfde6ef7e51288d9980f3c74ad0f80998fc24f5c4",
+      "base_sha256": "08c87ca52fca53403553af7bb50c6f60362234f844722d45796ef2cd3fd319f3",
+      "bytes": 56076
+    },
+    "src/rime/dict/user_dictionary.h": {
+      "sha256": "c4cef2c438557f50b724abaa03548a00684319ecc0070c8dea32dfdc3e493a00",
+      "base_sha256": "9ad59138d786f2cbd059191d14c26b8609c88313ed5c26d03ff8294e1906d9f8",
+      "bytes": 7369
+    },
+    "src/rime/engine.cc": {
+      "sha256": "56c3a33321c6408bb17f54ffba573ebcdd0c302eea27ec892fda092734b8b086",
+      "base_sha256": "69098afea9d7b8382a934ddf1b7fc6efb4f96c46eee5539903680241c9f5ba5a",
+      "bytes": 20261
+    },
+    "src/rime/gear/ascii_composer.cc": {
+      "sha256": "a98b0e3547b3c54df702e3cf36336b2df28f914c4a967c820355fe265a99db95",
+      "base_sha256": "740ec1a0339d3de9b06df82e537bfb9e044990e1157b541d43ae3d2c912dbcbf",
+      "bytes": 17158
+    },
+    "src/rime/gear/editor.cc": {
+      "sha256": "95872d7c3d105ba80b765a505ab3149d3a8edb9fded07476474bd27fbd6c1d72",
+      "base_sha256": "b6b7c5cf000aaff195c5e04a2011210ec6797a805e5603c7c4110750cfdda086",
+      "bytes": 8852
+    },
+    "src/rime/gear/editor.h": {
+      "sha256": "6f858e21ae448a97587c0c329de47926e61f34453ad782057a47ead3309a64fc",
+      "base_sha256": "1e3ca516d4628ae78cddda231fc28ab50c670d8e88bf500b1991c28bdacb726c",
+      "bytes": 1417
+    },
+    "src/rime/gear/history_translator.cc": {
+      "sha256": "30149b5762b080ce26f30189e7504825fd0b7f1bd94ee7a629e29a0638b6f3e9",
+      "base_sha256": "a18505aaf65a78cf02fcb15e5bca1522ed9bb6b3d38edef4bff8ce82038cf9de",
+      "bytes": 1693
+    },
+    "src/rime/gear/key_binder.cc": {
+      "sha256": "29025f3fe51d29aabf4e9adf3767a3413f88426014d7fe73ef11116b35e033f3",
+      "base_sha256": "3f4dc93fdfbf1eebeff770bef2a14ea9d39a951776625e56867b660367cfa161",
+      "bytes": 15128
+    },
+    "src/rime/gear/memory.cc": {
+      "sha256": "52baea140533629f0905421f63732431102ae95e8e751eb7e34e9dc237c6c762",
+      "base_sha256": "3a572e7bc6561f99608c5c391b81041c808d4519808e5663f482acfba600f7b5",
+      "bytes": 6968
+    },
+    "src/rime/gear/memory.h": {
+      "sha256": "efb76d0a31191ef9ddfacc96f6b0dd8e92fdff84ea276311c40dd4afe6fa6d46",
+      "base_sha256": "949118f744358dc7f4dd33ee2d3ec409ef0225042822ceb8045a76ecf7b10c9b",
+      "bytes": 1610
+    },
+    "src/rime/gear/punctuator.cc": {
+      "sha256": "4c9e3c23a3cb1ce3bebc2eca00800d2450148d1e0b1c99f1c44d6fbf60ed42f8",
+      "base_sha256": "4b10f8e779db205ffdb2ab79dce79d44b40252a0a8e9ca9a5e9713d4ec0e82cb",
+      "bytes": 14864
+    },
+    "src/rime/gear/recognizer.cc": {
+      "sha256": "6c04ef663bf9a55adb2e33ced5e59794abe7d9bd8b7835f9cacbb33f9fb831a0",
+      "base_sha256": "affe4d15cf21914bf164df56ed5885bc6bf83ffa9ff9fe86838b367f286df0e8",
+      "bytes": 4102
+    },
+    "src/rime/gear/reverse_lookup_filter.cc": {
+      "sha256": "0d14286fde2a6c02972128369afb2188d4578e968b2a0f052229f9cf9fcfea62",
+      "base_sha256": "272a13a3e05a7a6dc349764155b590f3eca88133ff93cf57af2f60d2b5eeacef",
+      "bytes": 4573
+    },
+    "src/rime/gear/script_translator.cc": {
+      "sha256": "016f68e1f9cfe49c1b0f1e5049290ab171f545e77136fb1d6e04fa46a6f89d55",
+      "base_sha256": "00371656bd63dbb596aae6360712b6c1bb69551b5ef059e0b610f3237c411777",
+      "bytes": 25155
+    },
+    "src/rime/gear/selector.cc": {
+      "sha256": "6920ab3495ecb0681108fafc6e509970cb1854367085671e221e9c35524524d6",
+      "base_sha256": "1d7201ef285eda6f8a944b5db454ced4db543055e465833e14343f7d74ae4e15",
+      "bytes": 12075
+    },
+    "src/rime/gear/shape.cc": {
+      "sha256": "3a0394f93d72571fbf41ca7aa474beb7ccbc7a3ed97410d9302cc0372c96293e",
+      "base_sha256": "4f687f5aab074dd39c978b56efe1f16365e2fb374d4b9a472a14a185029e7488",
+      "bytes": 1404
+    },
+    "src/rime/gear/speller.cc": {
+      "sha256": "cb0053ca3224382bc31d5678561e89887b1ff02a8d79c3ecfba44c5b6106c2c8",
+      "base_sha256": "432fdfd1a5632287fc8857394e91a0167852d7e07e37e1eb13e558a2c64de392",
+      "bytes": 24168
+    },
+    "src/rime/gear/table_translator.cc": {
+      "sha256": "cfb04a8e0ece8992c12afea2be99e756ad8dc7dd900f0f99d6a424a6c498740a",
+      "base_sha256": "e1e44823b1567ec3406edb13b2ad84d3ca573e1a0c5975f63b8f194a725580e7",
+      "bytes": 28589
+    },
+    "src/rime/gear/table_translator.h": {
+      "sha256": "5a914b97b9198c04a38a09fbdb1669023dc2c5850e52de24eebbf896e1507d50",
+      "base_sha256": "f5d3b7b2aadb1db62e4db88ea22807fafbe0dd866cd5cb36cecdc12a75882399",
+      "bytes": 2469
+    },
+    "src/rime/gear/translator_commons.h": {
+      "sha256": "ccd5449163a934daa3a80a2147706248633f6e16269c03217960dbf6cbb90c0e",
+      "base_sha256": "e3e0a0a2c5bf60b8faa0d7f48678bea2e6764ccde2c323fd1b977e4354f493c7",
+      "bytes": 5761
+    },
+    "src/rime/gear/unity_table_encoder.cc": {
+      "sha256": "7c1a8458ee6ab258b9d2dad930d9a64f6e1efec9fa1f9041803f9cad0d9b563e",
+      "base_sha256": "ca36885325be7be2e519796b6f96e7961439845726b42d16845a788860529fdd",
+      "bytes": 3207
+    },
+    "src/rime_api_impl.cc": {
+      "sha256": "85c1093bd97daf1fcd02f18e092264babbfc9c0d1ac02cadb0f5e1aedf175e96",
+      "base_sha256": "639e1e1b4334f6639a87099a49c46896dcdbcefbb5a8126115636d54e5f5c404",
+      "bytes": 43014
+    }
+  },
+  "decisions": [
+    {
+      "file": "src/rime/gear/table_translator.cc",
+      "resolved_blocks": 3
+    },
+    {
+      "file": "src/rime/gear/key_binder.cc",
+      "resolved_blocks": 3
+    },
+    {
+      "file": "src/rime/dict/user_dictionary.cc",
+      "resolved_blocks": 8
+    },
+    {
+      "file": "src/rime/dict/user_dictionary.h",
+      "resolved_blocks": 2
+    },
+    {
+      "file": "src/rime/gear/memory.cc",
+      "resolved_blocks": 1
+    },
+    {
+      "file": "src/rime_api.cc + src/rime_api_impl.cc",
+      "resolved_blocks": 2,
+      "decision": "Keep official wrappers/function-table/module initialization byte-for-byte; move custom candidate-prefix hiding to shared implementation. Old select-key branch ended in an unconditional original copy, so original select_keys behavior is retained, not a new mask."
+    },
+    {
+      "files": [
+        "src/rime/context.cc"
+      ],
+      "decision": "Validate stale segment/input/caret offsets; zero-caret backward access rejected; ASCII lowercase instead of signed char classification; fourth/last-code checks relative to current segment.",
+      "evidence": "tools/test_migrated_context_host.py runs 23 actual production condition methods on Linux C++ with STL assertions; not real Rime/iOS."
+    },
+    {
+      "decision": "Every migrated .cc that uses boost::regex includes its own dependency explicitly."
+    }
+  ],
+  "runtime_acceptance": "NOT_RUN",
+  "private_dictionary_files_touched": false
+}

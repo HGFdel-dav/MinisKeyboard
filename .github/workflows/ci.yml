@@ -1,0 +1,134 @@
+name: MinisKeyboard iOS Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Rime-Ice resources
+        uses: actions/checkout@v4
+        with:
+          repository: iDvel/rime-ice
+          ref: 927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6
+          path: .deps/rime-ice
+
+      - name: Stage pinned 26-key Rime-Ice bundle
+        env:
+          RIME_ICE_SOURCE: ${{ github.workspace }}/.deps/rime-ice
+        run: |
+          test "$(git -C "$RIME_ICE_SOURCE" rev-parse HEAD)" = "927e1cf1d3eeb9bf4be85e3f684dba4dd485b6f6"
+          python3 tools/stage_minimal_rime.py
+
+      - name: Preflight exact SDK 15.5 dependency toolchain
+        run: |
+          python3 tools/build-dependencies/build_macos.py \
+            --cache "$RUNNER_TEMP/rime-source-cache" --toolchain-only \
+            --report "$RUNNER_TEMP/rime-toolchain.json"
+
+      - name: Cache pinned public dependency sources
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/rime-source-cache
+          key: minis-rime-sources-${{ hashFiles('resources/rime-dependency-lock.json') }}
+
+      - name: Fetch and verify explicitly pinned public sources
+        run: |
+          python3 tools/build-dependencies/dependencies.py fetch \
+            --cache "$RUNNER_TEMP/rime-source-cache" \
+            --report "$RUNNER_TEMP/rime-source-fetch.json"
+
+      - name: Build verify and stage complete Rime inputs
+        run: |
+          python3 tools/build-dependencies/build_macos.py \
+            --cache "$RUNNER_TEMP/rime-source-cache" --build \
+            --work "$RUNNER_TEMP/rime-complete-build" \
+            --report "$RUNNER_TEMP/rime-complete-report.json"
+          python3 tools/stage_rime_dependencies.py \
+            --artifact-dir "$RUNNER_TEMP/rime-complete-build/artifact" \
+            --destination "$GITHUB_WORKSPACE" --apply --replace \
+            --report "$RUNNER_TEMP/rime-stage-report.json"
+
+      - name: Require complete Rime and shared-support inputs
+        run: |
+          set -euo pipefail
+          for framework in \
+            librime.xcframework librime-sbxlm.xcframework \
+            boost_atomic.xcframework boost_filesystem.xcframework \
+            boost_regex.xcframework boost_system.xcframework boost_locale.xcframework \
+            libglog.xcframework libleveldb.xcframework libmarisa.xcframework \
+            libopencc.xcframework libyaml-cpp.xcframework; do
+            if [ ! -d "Frameworks/$framework" ]; then
+              echo "::error::Required pinned Rime input is missing: Frameworks/$framework"
+              exit 1
+            fi
+          done
+          test -s Resources/SharedSupport/SharedSupport.zip || {
+            echo "::error::Required Rime SharedSupport.zip is missing"; exit 1;
+          }
+
+      - name: Resolve pinned CocoaPods
+        run: |
+          sudo gem install cocoapods -v 1.16.2 --no-document
+          pod install --deployment --no-repo-update
+
+      - name: Run static and source-contract checks
+        run: |
+          python3 tools/validate_local_candidate.py
+          python3 tools/test_ink_wiring.py
+          node tools/test_capture_js.cjs
+          python3 tools/test_capture_mutants.py
+
+      - name: Run native-required host contracts
+        run: |
+          python3 tools/check_native_features.py --require-native
+          python3 tools/check_ink_native.py --require-native
+          python3 tools/check_word_database_native.py --require-native
+          python3 tools/check_rime_lifecycle_wiring.py
+          python3 tools/check_rime_lifecycle_native.py --require-native
+          python3 tools/check_rime_input_native.py --require-native
+
+
+      - name: Archive iOS app and keyboard extensions
+        run: |
+          xcodebuild archive \
+            -workspace Hamster.xcworkspace \
+            -scheme Hamster \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/MinisKeyboard.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+          tar -czf "$RUNNER_TEMP/MinisKeyboard.xcarchive.tgz" -C "$RUNNER_TEMP" MinisKeyboard.xcarchive
+
+      - name: Upload build diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MinisKeyboard-build-diagnostics
+          path: |
+            ${{ runner.temp }}/rime-toolchain.json
+            ${{ runner.temp }}/rime-source-fetch.json
+            ${{ runner.temp }}/rime-complete-report.json
+            ${{ runner.temp }}/rime-stage-report.json
+            ${{ runner.temp }}/rime-complete-build/**/*.log
+            ${{ runner.temp }}/rime-complete-build/**/RESULT.json
+            ${{ runner.temp }}/rime-complete-build/**/commands.json
+          if-no-files-found: warn
+
+      - name: Upload unsigned xcarchive
+        uses: actions/upload-artifact@v4
+        with:
+          name: MinisKeyboard-ios-xcarchive
+          path: ${{ runner.temp }}/MinisKeyboard.xcarchive.tgz
+          if-no-files-found: error
