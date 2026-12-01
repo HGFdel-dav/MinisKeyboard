@@ -142,7 +142,18 @@ class HostSupportBuilder:
                     '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
             self.command(args)
             # Build ALL: upstream's Dictionaries target generates all 22 ocd2s.
-            self.command(['cmake', '--build', self.build, '--config', 'Release', '--parallel', '1'])
+            # Its data rules call a bare `opencc_dict`, so build that tool first
+            # and expose its directory on PATH for the dictionary generation.
+            self.command(['cmake', '--build', self.build, '--target', 'opencc_dict',
+                          '--config', 'Release', '--parallel', '1'])
+            tool = next((p for p in self.build.rglob('opencc_dict') if p.is_file()), None)
+            require(tool is not None, 'opencc_dict tool was not produced')
+            original_path = self.env.get('PATH', '')
+            self.env['PATH'] = str(tool.parent) + os.pathsep + original_path
+            try:
+                self.command(['cmake', '--build', self.build, '--config', 'Release', '--parallel', '1'])
+            finally:
+                self.env['PATH'] = original_path
             self.command(['cmake', '--install', self.build, '--config', 'Release'])
             data = self.install / 'share/opencc'
             require(data.is_dir() and not data.is_symlink(),

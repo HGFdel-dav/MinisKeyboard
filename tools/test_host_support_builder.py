@@ -82,6 +82,10 @@ class HostSupportTests(unittest.TestCase):
                 raise self.fault
             if self.fault == 'nonzero':
                 return subprocess.CompletedProcess(argv, 7, 'fake stdout', 'fake compiler error')
+            if '--target' in argv and 'opencc_dict' in argv:
+                tool = self.builder.build / 'src' / 'tools' / 'opencc_dict'
+                tool.parent.mkdir(parents=True, exist_ok=True)
+                tool.write_bytes(b'fake tool')
         out = ''
         if argv == ['xcodebuild', '-version']:
             out = 'Xcode 16.4\nBuild version 16F6'
