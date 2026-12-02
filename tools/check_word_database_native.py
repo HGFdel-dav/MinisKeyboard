@@ -58,7 +58,11 @@ compiler = shutil.which('swiftc')
 if not compiler:
     (evidence / 'tool-error.log').write_text('swiftc not found; no Swift was compiled or executed. Required gate fails closed.\n')
     finish('NOT_RUN_MISSING_SWIFTC', 2)
-common = [compiler, '-swift-version', '5', '-parse-as-library', '-D', 'MINIS_WORD_HOST_FIXTURE']
+selected = subprocess.run(['xcode-select', '-p'], capture_output=True, text=True)
+xctest_dir = Path(selected.stdout.strip()) / 'Platforms/MacOSX.platform/Developer/Library/Frameworks'
+# The fixture imports XCTest; the framework is outside swiftc's default search path.
+search = ['-F', str(xctest_dir), '-Xlinker', '-rpath', '-Xlinker', str(xctest_dir)] if xctest_dir.is_dir() else []
+common = [compiler, '-swift-version', '5', '-parse-as-library', '-D', 'MINIS_WORD_HOST_FIXTURE', *search]
 commands = {
     'worker': [*common, *map(str, production), str(worker), '-o', str(evidence / 'crash-worker')],
     'tests': [*common, *map(str, production), str(tests), str(main), '-o', str(evidence / 'word-tests')]
