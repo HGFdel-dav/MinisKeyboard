@@ -98,6 +98,9 @@ verified = max((n for n, f in counts if f == 0), default=0)
 crashes = len(re.findall(r'^MINIS_WORD_CRASH_REACHED ', output, re.M))
 readback = {str(x.relative_to(root)): hashlib.sha256(x.read_bytes()).hexdigest() for x in sources}
 passed = run.returncode == 0 and verified == expected and crashes == expected_crashes and readback == binding
+if not passed:
+    import sys
+    sys.stderr.write('--- host run output ---\n' + output[-6000:] + '\n--- end host run output ---\n')
 finish('HOST_TRANSACTION_NATIVE_PASSED' if passed else 'HOST_TRANSACTION_NATIVE_FAILED',
        0 if passed else 1, native_tests_run=verified, real_process_exit_checkpoints=crashes,
        sources_unchanged_during_execution=readback == binding, execution_exit=run.returncode)
