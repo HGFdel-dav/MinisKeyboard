@@ -146,6 +146,7 @@ jobs:
             SDKROOT="$MINIS_IOS_SDK_ROOT" \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/MinisKeyboard.xcarchive" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             CODE_SIGNING_ALLOWED=NO
           tar -czf "$RUNNER_TEMP/MinisKeyboard.xcarchive.tgz" -C "$RUNNER_TEMP" MinisKeyboard.xcarchive
 
