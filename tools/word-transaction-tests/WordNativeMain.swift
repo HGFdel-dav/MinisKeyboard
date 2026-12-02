@@ -1,10 +1,18 @@
-// Explicit Foundation XCTest host entry; 41 tests, never auto-skip.
-import XCTest
+// Host-only Foundation entry: 41 tests, never auto-skip.
+// Uses WordHostShim.swift because command-line swiftc cannot load XCTest's
+// Swift overlay; the real XCTest target is unaffected.
+#if MINIS_WORD_HOST_FIXTURE
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 @main
 struct RimeWordFilesystemMain {
   static func main() {
-    XCTMain([testCase([
+    let cases: [(String, (RimeUserDataProtectionTests) -> () throws -> Void)] = [
       ("testNormalDeploymentPreservesDatabaseAndUpdatesOtherFiles", RimeUserDataProtectionTests.testNormalDeploymentPreservesDatabaseAndUpdatesOtherFiles),
       ("testMissingDatabaseIsSeededAsACompleteUnit", RimeUserDataProtectionTests.testMissingDatabaseIsSeededAsACompleteUnit),
       ("testExplicitReplacementDoesNotLeaveOldDatabaseMembers", RimeUserDataProtectionTests.testExplicitReplacementDoesNotLeaveOldDatabaseMembers),
@@ -46,6 +54,22 @@ struct RimeWordFilesystemMain {
       ("testRealProcessExitAfterCommitOnlyFinishesNewGeneration", RimeUserDataProtectionTests.testRealProcessExitAfterCommitOnlyFinishesNewGeneration),
       ("testRealProcessExitDuringEveryRollbackRenameIsRecoverable", RimeUserDataProtectionTests.testRealProcessExitDuringEveryRollbackRenameIsRecoverable),
       ("testRealProcessExitRestoresAbsentDestinationAndReleasesLock", RimeUserDataProtectionTests.testRealProcessExitRestoresAbsentDestinationAndReleasesLock),
-    ])])
+    ]
+    var executed = 0
+    for (name, body) in cases {
+      let test = RimeUserDataProtectionTests()
+      do {
+        try test.setUpWithError()
+        try body(test)()
+        try test.tearDownWithError()
+      } catch {
+        WordHostAssertions.failures += 1
+        FileHandle.standardError.write(Data("FAIL \(name): \(error)\n".utf8))
+      }
+      executed += 1
+    }
+    print("Executed \(executed) tests, with \(WordHostAssertions.failures) failures")
+    exit(WordHostAssertions.failures == 0 ? 0 : 1)
   }
 }
+#endif

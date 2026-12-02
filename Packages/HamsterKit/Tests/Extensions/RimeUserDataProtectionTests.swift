@@ -1,5 +1,7 @@
 import Foundation
+#if !MINIS_WORD_HOST_FIXTURE
 import XCTest
+#endif
 #if MINIS_WORD_HOST_FIXTURE
 #if canImport(Darwin)
 import Darwin

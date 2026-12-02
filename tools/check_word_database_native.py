@@ -27,7 +27,8 @@ production = [base / 'RimeUserDatabaseFiles.swift', base / 'RimeDataTransaction.
 tests = root / 'Packages/HamsterKit/Tests/Extensions/RimeUserDataProtectionTests.swift'
 main = root / 'tools/word-transaction-tests/WordNativeMain.swift'
 worker = root / 'tools/word-transaction-tests/WordTransactionCrashWorker.swift'
-sources = [*production, tests, main, worker]
+shim = root / 'tools/word-transaction-tests/WordHostShim.swift'
+sources = [*production, tests, main, worker, shim]
 expected, expected_crashes = 41, 23
 report = {'status': 'NOT_RUN', 'native_tests_run': 0, 'expected_tests': expected,
           'real_process_exit_checkpoints': 0, 'expected_process_exit_checkpoints': expected_crashes,
@@ -58,14 +59,12 @@ compiler = shutil.which('swiftc')
 if not compiler:
     (evidence / 'tool-error.log').write_text('swiftc not found; no Swift was compiled or executed. Required gate fails closed.\n')
     finish('NOT_RUN_MISSING_SWIFTC', 2)
-selected = subprocess.run(['xcode-select', '-p'], capture_output=True, text=True)
-xctest_dir = Path(selected.stdout.strip()) / 'Platforms/MacOSX.platform/Developer/Library/Frameworks'
-# The fixture imports XCTest; the framework is outside swiftc's default search path.
-search = ['-F', str(xctest_dir), '-Xlinker', '-rpath', '-Xlinker', str(xctest_dir)] if xctest_dir.is_dir() else []
-common = [compiler, '-swift-version', '5', '-parse-as-library', '-D', 'MINIS_WORD_HOST_FIXTURE', *search]
+# Command-line swiftc cannot load XCTest's Swift overlay, so the fixture
+# compiles WordHostShim.swift (real assertions, same production code).
+common = [compiler, '-swift-version', '5', '-parse-as-library', '-D', 'MINIS_WORD_HOST_FIXTURE']
 commands = {
     'worker': [*common, *map(str, production), str(worker), '-o', str(evidence / 'crash-worker')],
-    'tests': [*common, *map(str, production), str(tests), str(main), '-o', str(evidence / 'word-tests')]
+    'tests': [*common, *map(str, production), str(tests), str(main), str(shim), '-o', str(evidence / 'word-tests')]
 }
 (evidence / 'compile-commands.json').write_text(json.dumps(commands, indent=2) + '\n')
 for name, command in commands.items():
