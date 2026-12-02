@@ -100,7 +100,7 @@ for path in [ROOT / "Hamster" / "Hamster.entitlements", ROOT / "Hamster" / "Hams
 workflow = read(ROOT / ".github/workflows/ci.yml")
 must("runs-on: macos-15" in workflow, "GitHub runner image is unsupported")
 must("actions/checkout@v4" in workflow and "actions/upload-artifact@v4" in workflow, "GitHub Actions use retired action versions")
-must("pod install --deployment --no-repo-update" in workflow, "CI does not resolve the locked CocoaPods workspace")
+must(re.search(r"pod (?:_[0-9.]+_ )?install --deployment --no-repo-update", workflow), "CI does not resolve the locked CocoaPods workspace")
 must("-workspace Hamster.xcworkspace" in workflow, "CI archive does not use the Pods workspace")
 must("macos-13" not in workflow and "upload-artifact@v3" not in workflow and "robinraju/release-downloader" not in workflow, "retired CI path remains")
 required_frameworks = (
