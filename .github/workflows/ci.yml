@@ -137,8 +137,8 @@ jobs:
           xcodebuild archive \
             -workspace Hamster.xcworkspace \
             -scheme Hamster \
-            -sdk "${MINIS_IOS_SDK_NAME:-iphoneos}" \
             -configuration Release \
+            SDKROOT="$MINIS_IOS_SDK_ROOT" \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/MinisKeyboard.xcarchive" \
             CODE_SIGNING_ALLOWED=NO

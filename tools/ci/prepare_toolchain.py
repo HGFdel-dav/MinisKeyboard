@@ -137,17 +137,6 @@ def main():
     require(run([str(shim), '--sdk', 'iphoneos', '--show-sdk-version']) == SDK_VERSION,
             'xcrun shim returned the wrong SDK version')
 
-    # xcodebuild's -sdk accepts a name, not an arbitrary directory. Expose the
-    # pinned SDK inside the selected Xcode's platform so the name resolves to it.
-    developer = Path(run(['xcode-select', '-p']))
-    platform_sdks = developer / 'Platforms/iPhoneOS.platform/Developer/SDKs'
-    require(platform_sdks.is_dir(), 'Xcode iPhoneOS SDK directory missing')
-    sdk_name = 'iPhoneOS' + SDK_VERSION + '.sdk'
-    target = platform_sdks / sdk_name
-    subprocess.run(['sudo', '-n', 'ln', '-sfn', str(sdk), str(target)], check=True)
-    require(target.resolve() == sdk.resolve(), 'SDK link was not installed')
-    require(run(['xcrun', '--sdk', 'iphoneos' + SDK_VERSION, '--show-sdk-version']) == SDK_VERSION,
-            'Named SDK does not report the pinned version')
 
     receipt = {
         'status': 'PASS',
