@@ -72,6 +72,11 @@ for name, command in commands.items():
         finish('HOST_COMPILE_FAILED', 1, phase=name, error=type(error).__name__)
     (evidence / (name + '-compile.log')).write_text(compiled.stdout + compiled.stderr)
     if compiled.returncode:
+        import sys
+        sys.stderr.write('--- %s compile output ---\n' % name)
+        sys.stderr.write((compiled.stdout or '')[-4000:])
+        sys.stderr.write((compiled.stderr or '')[-4000:])
+        sys.stderr.write('\n--- end %s compile output ---\n' % name)
         finish('HOST_COMPILE_FAILED', 1, phase=name, exit=compiled.returncode)
 report['swift_compiled'] = True
 environment = os.environ.copy()
