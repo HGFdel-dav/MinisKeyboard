@@ -11,8 +11,10 @@ import AppIntents
 struct IntentProvider: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     return [
-      AppShortcut(intent: RimeSyncIntent(), phrases: ["RIME Sync", "RIME 同步"]),
-      AppShortcut(intent: RimeDeployIntent(), phrases: ["RIME Deploy", "RIME 重新部署"]),
+      AppShortcut(intent: RimeSyncIntent(),
+                  phrases: ["Sync ${applicationName} Rime", "同步 ${applicationName} Rime"]),
+      AppShortcut(intent: RimeDeployIntent(),
+                  phrases: ["Redeploy ${applicationName} Rime", "重新部署 ${applicationName} Rime"]),
     ]
   }
 }
