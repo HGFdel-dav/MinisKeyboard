@@ -5,6 +5,7 @@
 //  Created by morse on 22/6/2023.
 //
 
+#if canImport(AppIntents)
 import AppIntents
 import HamsteriOS
 import HamsterKit
@@ -58,3 +59,4 @@ struct RimeSyncIntent: AppIntent {
     }
   }
 }
+#endif

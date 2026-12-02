@@ -17,6 +17,7 @@ protocol SettingsViewModelFactory {
 public class SettingsViewController: NibLessViewController {
   // MARK: - properties
 
+  private var initializationTask: Task<Void, Never>?
   private var settingsViewModel: SettingsViewModel
   private var rimeViewModel: RimeViewModel
   private var backupViewModel: BackupViewModel
@@ -45,12 +46,19 @@ public extension SettingsViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    Task {
+    guard initializationTask == nil else { return }
+    initializationTask = Task { [weak self] in
+      guard let self else { return }
+      defer { self.initializationTask = nil }
+      let diagnostics = RimeInitializationDiagnostics()
       do {
-        try await self.settingsViewModel.loadAppData()
+        try await self.settingsViewModel.loadAppData(diagnostics: diagnostics)
+      } catch is CancellationError {
+        ProgressHUD.dismiss()
       } catch {
-        ProgressHUD.failed("导入数据异常", interaction: false, delay: 2)
-        Logger.statistics.error("load app data error: \(error)")
+        let message = diagnostics.failureMessage(for: error)
+        ProgressHUD.failed(message, interaction: false, delay: 4)
+        Logger.statistics.error("load app data failed: \(message, privacy: .public)")
       }
     }
   }

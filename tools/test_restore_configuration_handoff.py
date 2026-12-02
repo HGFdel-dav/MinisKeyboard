@@ -53,7 +53,7 @@ def contracts(s):
         ('import', IMPORT, 'private func importZipFile('),
         ('deploy', RIME, 'func rimeDeploy()'),
         ('sync', RIME, 'func rimeSync()'),
-        ('settings', SETTINGS, 'func loadAppData()'),
+        ('settings', SETTINGS, 'func loadAppData('),
         ('deploy_intent', DEPLOY_INTENT, 'func perform()'),
         ('sync_intent', SYNC_INTENT, 'func perform()'),
     ]
@@ -236,8 +236,8 @@ class HandoffSourceTests(unittest.TestCase):
                         restore.index('configuration = latestRestored'))
         catch = restore[restore.index('    } catch {'):]
         self.assertLess(catch.index('configuration = latestRestored'), catch.index('await '))
-        launch = block(s[SETTINGS], 'func loadAppData()')
-        self.assertIn('restoredAtLaunch = try BackupViewModel.publishPendingRestoredConfiguration()\n    }\n'
+        launch = block(s[SETTINGS], 'func loadAppData(')
+        self.assertIn('restoredAtLaunch = try diagnostics.perform(.restoredConfiguration) { try BackupViewModel.publishPendingRestoredConfiguration() }\n    }\n'
                       '    if let restoredAtLaunch {', launch)
 
     def test_reset_marker_semantics_stay_separate(self):

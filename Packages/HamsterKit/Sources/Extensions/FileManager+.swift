@@ -635,12 +635,25 @@ public extension FileManager {
   /// 过滤项若命中数据库内部文件，则选择整个数据库，而非混拷片段。
   static func copyAppGroupUserDict(_ regex: [String] = []) throws {
     try recoverRimeDataTransactions()
-    let support = try makeRimeUserDataStage(from: appGroupSharedSupportDirectoryURL,
-      to: sandboxSharedSupportDirectory, mode: .selected, matching: regex)
-    defer { try? FileManager.default.removeItem(at: support.directory) }
-    let user = try makeRimeUserDataStage(from: appGroupUserDataDirectoryURL,
-      to: sandboxUserDataDirectory, mode: .selected, matching: regex)
-    defer { try? FileManager.default.removeItem(at: user.directory) }
-    try replaceRimeDataTrees([.init(.sandboxSupport, from: support.directory), .init(.sandboxUser, from: user.directory)])
+    let supportSource = appGroupSharedSupportDirectoryURL
+    let userSource = appGroupUserDataDirectoryURL
+    // Before the first successful deployment either shared tree may not exist.
+    // Skip only genuinely absent roots; malformed or unreadable roots still fail.
+    var stagedDirectories: [URL] = []
+    defer { for directory in stagedDirectories { try? FileManager.default.removeItem(at: directory) } }
+    var replacements: [RimeDataReplacement] = []
+    if try RimeDataTransaction.exists(supportSource) {
+      let support = try makeRimeUserDataStage(from: supportSource,
+        to: sandboxSharedSupportDirectory, mode: .selected, matching: regex)
+      stagedDirectories.append(support.directory)
+      replacements.append(.init(.sandboxSupport, from: support.directory))
+    }
+    if try RimeDataTransaction.exists(userSource) {
+      let user = try makeRimeUserDataStage(from: userSource,
+        to: sandboxUserDataDirectory, mode: .selected, matching: regex)
+      stagedDirectories.append(user.directory)
+      replacements.append(.init(.sandboxUser, from: user.directory))
+    }
+    if !replacements.isEmpty { try replaceRimeDataTrees(replacements) }
   }
 }

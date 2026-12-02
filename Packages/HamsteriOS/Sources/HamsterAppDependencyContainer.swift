@@ -115,27 +115,11 @@ open class HamsterAppDependencyContainer {
     self.rimeContext = RimeContext()
     self.mainViewModel = MainViewModel()
 
-    // 判断应用是否首次运行
-    // 注意: 首次运行标志（UserDefaults.standard.isFirstRunning）在 SettingsViewModel 的 loadAppData() 方法内重置
+    // The settings loader prepares bundled resources in a retryable operation.
+    // A partially initialized first launch is never recorded as complete here.
     if UserDefaults.standard.isFirstRunning {
-      do {
-        // 首次运行在排他租约内安全解压内置 SharedSupport，禁止走旧 override 破坏入口
-        let dataLease = try RimeDataLease(shared: false, timeout: 0)
-        defer { dataLease.release() }
-        try FileManager.initSandboxSharedSupportDirectory(override: false)
-
-        // 读取 SharedSupport/hamster.yaml, 生成默认应用配置
-        let hamsterConfiguration = try HamsterConfigurationRepositories.shared.loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
-
-        // 作为应用的默认配置，可从默认值中恢复
-        try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(hamsterConfiguration)
-
-        self.configuration = hamsterConfiguration
-
-      } catch {
-        self.configuration = HamsterConfiguration()
-        Logger.statistics.error("init SharedSupport error: \(error.localizedDescription)")
-      }
+      self.configuration = (try? HamsterConfigurationRepositories.shared.loadFromUserDefaults())
+        ?? HamsterConfiguration()
       return
     }
 

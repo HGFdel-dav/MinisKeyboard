@@ -344,28 +344,35 @@ public extension RimeContext {
   /// RIME 部署
   /// 注意：仅可用于主 App 调用
   func deployment(configuration: inout HamsterConfiguration,
-                  restoredConfiguration: (() throws -> HamsterConfiguration?)? = nil) throws {
+                  restoredConfiguration: (() throws -> HamsterConfiguration?)? = nil,
+                  diagnostics: RimeInitializationDiagnostics? = nil) throws {
+    func step<T>(_ stage: RimeInitializationDiagnostics.Stage, _ work: () throws -> T) rethrows -> T {
+      if let diagnostics { return try diagnostics.perform(stage, work) }
+      return try work()
+    }
     // Serialize maintenance with this process's startup/input/finalization.
     rimeLifecycleLock.lock()
     defer { rimeLifecycleLock.unlock() }
     closeOwnedEngine()
-    let dataLease = try RimeDataLease(shared: false, timeout: 0)
+    let dataLease = try step(.deploymentLease) { try RimeDataLease(shared: false, timeout: 0) }
     defer { dataLease.release() }
     // Finalize before recovery, and also on every throwing maintenance exit.
     Rime.shared.shutdown()
     defer { Rime.shared.shutdown() }
-    try FileManager.recoverRimeDataTransactions()
+    try step(.deploymentRecovery) { try FileManager.recoverRimeDataTransactions() }
     // Owning App publishes any recovered preference marker under this SAME
     // lease, before options are read or the engine is started. Keyboard has no
     // dependency on the App-layer publisher.
-    if let restored = try restoredConfiguration?() { configuration = restored }
+    if let restored = try step(.deploymentRestore, { try restoredConfiguration?() }) { configuration = restored }
 
     // 如果开启 iCloud，则先将 iCloud 下文件增量复制到 Sandbox
     if let enableAppleCloud = configuration.general?.enableAppleCloud, enableAppleCloud == true {
       let regex = configuration.general?.regexOnCopyFile ?? []
       do {
-        try FileManager.copyAppleCloudSharedSupportDirectoryToSandbox(regex)
-        try FileManager.copyAppleCloudUserDataDirectoryToSandbox(regex)
+        try step(.deploymentCloud) {
+          try FileManager.copyAppleCloudSharedSupportDirectoryToSandbox(regex)
+          try FileManager.copyAppleCloudUserDataDirectoryToSandbox(regex)
+        }
       } catch {
         Logger.statistics.error("RIME deploy error \(error.localizedDescription)")
         throw error
@@ -376,7 +383,7 @@ public extension RimeContext {
     if let overrideDictFiles = configuration.rime?.overrideDictFiles, overrideDictFiles == false {
       let regex = configuration.rime?.regexOnOverrideDictFiles ?? []
       do {
-        try FileManager.copyAppGroupUserDict(regex)
+        try step(.deploymentDictionaries) { try FileManager.copyAppGroupUserDict(regex) }
       } catch {
         Logger.statistics.error("RIME deploy error \(error.localizedDescription)")
         throw error
@@ -384,8 +391,11 @@ public extension RimeContext {
     }
 
     // 检测文件目录是否存在不存在，新建
-    try FileManager.createDirectory(override: false, dst: FileManager.sandboxSharedSupportDirectory)
-    try FileManager.createDirectory(override: false, dst: FileManager.sandboxUserDataDirectory)
+    try step(.deploymentDirectories) {
+      try FileManager.createDirectory(override: false, dst: FileManager.sandboxSharedSupportDirectory)
+      try FileManager.createDirectory(override: false, dst: FileManager.sandboxUserDataDirectory)
+    }
+    diagnostics?.begin(.deploymentEngine)
 
     if !isRunning {
       Rime.shared.start(Rime.createTraits(
@@ -423,6 +433,13 @@ public extension RimeContext {
       }
     }
 
+    guard !schemas.isEmpty else {
+      let error = RimeDataTransactionError.unsafe("未找到可用输入方案")
+      diagnostics?.failed(error, at: .deploymentEngine)
+      throw error
+    }
+    diagnostics?.returned(.deploymentEngine)
+
     // 提前在部署阶段加载 RimeSwitch hotKey, 此步骤放在键盘启动阶段会减慢启动速度
     // 加载Switcher切换键
     let hotKeys = Rime.shared.getHotkeys()
@@ -458,7 +475,7 @@ public extension RimeContext {
     resetCurrentSchema()
     resetLatestSchema()
 
-    configuration = try HamsterConfigurationRepositories.shared.loadConfiguration()
+    configuration = try step(.deploymentConfiguration) { try HamsterConfigurationRepositories.shared.loadConfiguration() }
 
     // 键盘重新同步文件标志
     UserDefaults.hamster.overrideRimeDirectory = true
@@ -475,8 +492,8 @@ public extension RimeContext {
     )
 
     // 将 Sandbox 目录下方案复制到AppGroup下
-    try FileManager.syncSandboxSharedSupportDirectoryToAppGroup(override: true)
-    try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true)
+    try step(.deploymentSupport) { try FileManager.syncSandboxSharedSupportDirectoryToAppGroup(override: true) }
+    try step(.deploymentUser) { try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true) }
   }
 
   /// RIME 同步

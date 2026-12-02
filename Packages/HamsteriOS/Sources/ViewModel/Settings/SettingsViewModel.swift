@@ -202,19 +202,38 @@ public class SettingsViewModel: ObservableObject {
 
 extension SettingsViewModel {
   /// 启动加载数据
-  func loadAppData() async throws {
+  func loadAppData(diagnostics: RimeInitializationDiagnostics) async throws {
+    try Task.checkCancellation()
     // Every App launch retries a committed restore, including ordinary launches
     // that do not deploy. Release the exclusive lease before publishing the UI
     // snapshot (its observer can write the shared build configuration).
     var restoredAtLaunch: HamsterConfiguration?
     do {
-      let dataLease = try RimeDataLease(shared: false, timeout: 0)
+      let dataLease = try diagnostics.perform(.launchLease) { try RimeDataLease(shared: false, timeout: 0) }
       defer { dataLease.release() }
-      try FileManager.recoverRimeDataTransactions()
-      restoredAtLaunch = try BackupViewModel.publishPendingRestoredConfiguration()
+      try diagnostics.perform(.launchRecovery) { try FileManager.recoverRimeDataTransactions() }
+      restoredAtLaunch = try diagnostics.perform(.restoredConfiguration) { try BackupViewModel.publishPendingRestoredConfiguration() }
     }
     if let restoredAtLaunch {
       HamsterAppDependencyContainer.shared.configuration = restoredAtLaunch
+    }
+
+    if UserDefaults.standard.isFirstRunning {
+      await ProgressHUD.animate("初次启动，需要编译输入方案，请耐心等待……", interaction: false)
+      try Task.checkCancellation()
+      let dataLease = try diagnostics.perform(.firstRunLease) { try RimeDataLease(shared: false, timeout: 0) }
+      defer { dataLease.release() }
+      try diagnostics.perform(.supportInitialization, resource: .sharedSupport) {
+        try FileManager.initSandboxSharedSupportDirectory(override: false)
+      }
+      try diagnostics.perform(.defaultConfiguration) {
+        let bundled = try HamsterConfigurationRepositories.shared.loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
+        try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(bundled)
+      }
+      try diagnostics.perform(.userInitialization, resource: .userData) {
+        try FileManager.initSandboxUserDataDirectory(override: false, unzip: true)
+      }
+      try diagnostics.perform(.backupDirectory) { try FileManager.initSandboxBackupDirectory(override: false) }
     }
 
     // PATCH: 仓1.0版本处理
@@ -228,13 +247,16 @@ extension SettingsViewModel {
 
       // merge 1.0 配置参数
       var configuration = HamsterAppDependencyContainer.shared.configuration
-      configuration = try configuration.merge(with: appConfig, uniquingKeysWith: { _, appConfig in appConfig })
+      configuration = try diagnostics.perform(.migrationConfiguration) {
+        try configuration.merge(with: appConfig, uniquingKeysWith: { _, appConfig in appConfig })
+      }
 
       // 部署 RIME
       try BackupViewModel.withRestoredConfigurationHandoff { publish in
         try rimeViewModel.rimeContext.deployment(
           configuration: &configuration,
-          restoredConfiguration: publish
+          restoredConfiguration: publish,
+          diagnostics: diagnostics
         )
       }
 
@@ -254,34 +276,21 @@ extension SettingsViewModel {
     // 判断应用是否首次运行
     guard UserDefaults.standard.isFirstRunning else { return }
 
-    // 判断是否首次运行
-    await ProgressHUD.animate("初次启动，需要编译输入方案，请耐心等待……", interaction: false)
-
-    // 首次启动安全初始化输入方案目录（排他租约在进入 deployment 前释放，保留已有个人词库与备份）
-    do {
-      let dataLease = try RimeDataLease(shared: false, timeout: 0)
-      defer { dataLease.release() }
-      try FileManager.initSandboxUserDataDirectory(override: false, unzip: true)
-      try FileManager.initSandboxBackupDirectory(override: false)
-    } catch {
-      Logger.statistics.error("rime init file directory error: \(error.localizedDescription)")
-      throw error
+    try Task.checkCancellation()
+    var configuration = try diagnostics.perform(.deploymentConfiguration) {
+      try HamsterConfigurationRepositories.shared.loadConfiguration()
     }
-
-    var configuration = HamsterAppDependencyContainer.shared.configuration
 
     // 部署 RIME
     try BackupViewModel.withRestoredConfigurationHandoff { publish in
       try rimeViewModel.rimeContext.deployment(
         configuration: &configuration,
-        restoredConfiguration: publish
+        restoredConfiguration: publish,
+        diagnostics: diagnostics
       )
     }
 
-    // TODO: 内置雾凇方案，将默认选择方案改为雾凇拼音
-    let rimeSchema = RimeSchema(schemaId: "rime_ice", schemaName: "雾凇拼音")
-    rimeViewModel.rimeContext.selectSchemas = [rimeSchema]
-    rimeViewModel.rimeContext.currentSchema = rimeSchema
+    // Keep the deployed selection (including any valid restored selection).
 
     // 修改应用首次运行标志
     UserDefaults.standard.isFirstRunning = false

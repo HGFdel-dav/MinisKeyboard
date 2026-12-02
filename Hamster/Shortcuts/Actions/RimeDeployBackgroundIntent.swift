@@ -5,6 +5,7 @@
 //  Created by morse on 2023/11/8.
 //
 
+#if canImport(AppIntents)
 import AppIntents
 import HamsteriOS
 import HamsterKeyboardKit
@@ -42,3 +43,4 @@ struct RimeDeployBackgroundIntent: AppIntent {
     }
   }
 }
+#endif

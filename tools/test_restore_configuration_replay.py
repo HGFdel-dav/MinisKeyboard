@@ -83,7 +83,7 @@ class RestoreConfigurationTests(unittest.TestCase):
         self.assertIn('encoder.encode(expected) == encoder.encode(actual)', s)
 
     def test_swift_normal_launch_retries_before_first_run_guard(self):
-        s = SETTINGS.read_text().split('func loadAppData() async throws {', 1)[1]
+        s = SETTINGS.read_text().split('func loadAppData(diagnostics: RimeInitializationDiagnostics) async throws {', 1)[1]
         marks = ['RimeDataLease(shared: false', 'defer { dataLease.release() }',
                  'recoverRimeDataTransactions()', 'publishPendingRestoredConfiguration()',
                  'configuration = restoredAtLaunch', 'guard UserDefaults.standard.isFirstRunning']
