@@ -19,6 +19,11 @@ jobs:
       - name: Prepare pinned Xcode 16.4 and iPhoneOS 15.5 toolchain
         run: python3 tools/ci/prepare_toolchain.py --work "$RUNNER_TEMP/minis-toolchain"
 
+      - name: Install GNU coreutils for CocoaPods scripts
+        run: |
+          brew install coreutils
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+
       - name: Restore previously built Rime frameworks
         id: rime-built
         uses: actions/cache/restore@v4
