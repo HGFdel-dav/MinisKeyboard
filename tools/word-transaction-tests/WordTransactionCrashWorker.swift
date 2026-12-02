@@ -43,7 +43,10 @@ struct WordTransactionCrashWorker {
         exit(5)
       } else { exit(2) }
     } catch {
-      FileHandle.standardError.write(Data("native crash worker: \(error)\n".utf8))
+      let ns = error as NSError
+      var detail = "native crash worker: \(error) [\(ns.domain) \(ns.code)] \(ns.userInfo)\n"
+      detail += Thread.callStackSymbols.prefix(8).joined(separator: "\n") + "\n"
+      FileHandle.standardError.write(Data(detail.utf8))
       exit(6)
     }
   }
