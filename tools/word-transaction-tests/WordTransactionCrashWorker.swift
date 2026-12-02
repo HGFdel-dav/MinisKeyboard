@@ -36,6 +36,9 @@ struct WordTransactionCrashWorker {
       if command == "recover" {
         try transaction.recover()
       } else if command == "crash" || command == "crashRollback" {
+        FileHandle.standardError.write(Data("worker: root=\(root.path) journalExists=\(FileManager.default.fileExists(atPath: root.appendingPathComponent("journal/active.json").path))\n".utf8))
+        try transaction.recover()
+        FileHandle.standardError.write(Data("worker: recover ok\n".utf8))
         try transaction.replace(RimeDataRole.allCases.map {
           .init($0, from: root.appendingPathComponent("sources/\($0.rawValue)", isDirectory: true))
         })
