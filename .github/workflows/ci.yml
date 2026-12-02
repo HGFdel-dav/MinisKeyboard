@@ -117,6 +117,7 @@ jobs:
       - name: Run static and source-contract checks
         run: |
           python3 tools/validate_local_candidate.py
+          python3 tools/test_register_archive_sdk.py
           python3 tools/test_ink_wiring.py
           node tools/test_capture_js.cjs
           python3 tools/test_capture_mutants.py

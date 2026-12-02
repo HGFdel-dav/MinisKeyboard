@@ -112,6 +112,23 @@ def register_floor(original, private, stock_version):
     return old_floor, conf.get('MinimumSDKVersion')
 
 
+def select_only_device_sdk(collection, target, quarantine, stock_version):
+    # The build service selected the default device SDK even with -sdk
+    # iphoneos15.5. Remove that fallback from this disposable registry only.
+    stock = collection / f'iPhoneOS{stock_version}.sdk'
+    alias = collection / 'iPhoneOS.sdk'
+    need(stock.resolve(strict=True) in (stock, alias) and
+         stock.resolve(strict=True) == alias.resolve(strict=True) and
+         stock.is_dir() and set(collection.glob('*.sdk')) == {stock, alias, target} and
+         not os.path.lexists(quarantine), 'unexpected private device SDK layout')
+    physical = stock.resolve(strict=True)
+    (alias if physical == stock else stock).unlink()
+    physical.rename(quarantine)
+    alias.symlink_to(target.name)
+    need(alias.resolve(strict=True) == target and not os.path.lexists(stock),
+         'could not make the pinned SDK the only private device SDK')
+
+
 def setup(work: Path, env, report, run=command, copy=clone):
     need(platform.system() == 'Darwin', 'this archive stage requires a macOS runner')
     temp = Path(env['RUNNER_TEMP']).resolve(strict=True)
@@ -148,19 +165,23 @@ def setup(work: Path, env, report, run=command, copy=clone):
          sdk_tree(target).hex() == SDK_TREE, 'private device SDK tree differs from the pin')
     floor = register_floor(stock_platform / 'Info.plist', dest / PLATFORM / 'Info.plist', stock_version)
     report['stock_floor'], report['job_floor'] = floor
+    select_only_device_sdk(collection, target, work / 'stock-device-sdk', stock_version)
     selected = dest / 'Contents/Developer'
     e = dict(base, DEVELOPER_DIR=str(selected))
     need(run([xc, '-version'], e).splitlines() == XCODE, 'clone is not pinned Xcode')
-    query = [xc, '-version', '-sdk', SDK_SELECTOR]
-    xquery = [xcrun, '--no-cache', '--sdk', SDK_SELECTOR]
-    path = run([*query, 'Path'], e)
-    real_path = run([*xquery, '--show-sdk-path'], e)
-    need(Path(path) == target and Path(real_path) == target,
-         'xcodebuild or xcrun resolved a fallback rather than the pinned SDK')
-    need(run([*query, 'SDKVersion'], e) == SDK_VERSION and
-         run([*xquery, '--show-sdk-version'], e) == SDK_VERSION,
-         'Xcode SDK registry did not report 15.5')
-    compiler = Path(run([*xquery, '--find', 'clang'], e))
+    for selector in (SDK_SELECTOR, 'iphoneos'):
+        query = [xc, '-version', '-sdk', selector]
+        xquery = [xcrun, '--no-cache', '--sdk', selector]
+        path = run([*query, 'Path'], e)
+        real_path = run([*xquery, '--show-sdk-path'], e)
+        need(Path(path).resolve(strict=True) == target and
+             Path(real_path).resolve(strict=True) == target,
+             f'{selector} resolved a fallback rather than the pinned SDK')
+        need(run([*query, 'SDKVersion'], e) == SDK_VERSION and
+             run([*xquery, '--show-sdk-version'], e) == SDK_VERSION,
+             f'{selector} did not report 15.5')
+    report['default_device_sdk'] = SDK_VERSION
+    compiler = Path(run([xcrun, '--no-cache', '--sdk', SDK_SELECTOR, '--find', 'clang'], e))
     need(compiler.is_absolute() and compiler.resolve(strict=True).is_relative_to(selected),
          'SDK compiler is outside the private Xcode')
     # AvailabilityInternal.h defines MAX_ALLOWED via __IPHONE_15_5, so
