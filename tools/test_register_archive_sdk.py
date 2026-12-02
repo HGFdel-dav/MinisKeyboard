@@ -21,10 +21,19 @@ class DeviceSDKIsolation(unittest.TestCase):
         self.alias.symlink_to(self.stock.name)
         self.quarantine = self.root / 'stock-device-sdk'
 
+    def test_selection_is_not_used_to_remove_destination_sdk(self):
+        import ast
+        import inspect
+        from ci.register_archive_sdk import setup
+        tree = ast.parse(inspect.getsource(setup))
+        calls = {n.func.id for n in ast.walk(tree)
+                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertNotIn('select_only_device_sdk', calls)
+
     def select(self):
         select_only_device_sdk(self.registry, self.target, self.quarantine, '18.5')
 
-    def test_private_registry_has_only_pinned_sdk(self):
+    def test_legacy_isolation_helper_still_fails_closed(self):
         pinned = self.target / 'SDKSettings.plist'
         pinned.write_bytes(b'pinned bytes')
         self.select()

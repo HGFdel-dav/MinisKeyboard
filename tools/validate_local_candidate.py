@@ -101,7 +101,15 @@ workflow = read(ROOT / ".github/workflows/ci.yml")
 must("runs-on: macos-15" in workflow, "GitHub runner image is unsupported")
 must("actions/checkout@v4" in workflow and "actions/upload-artifact@v4" in workflow, "GitHub Actions use retired action versions")
 must(re.search(r"pod (?:_[0-9.]+_ )?install --deployment --no-repo-update", workflow), "CI does not resolve the locked CocoaPods workspace")
-must("-workspace Hamster.xcworkspace" in workflow, "CI archive does not use the Pods workspace")
+if 'python3 tools/ci/archive_fixed_sdk.py' in workflow:
+    from ci.archive_fixed_sdk import archive_args
+    archive_command = archive_args(Path('/tmp/MinisKeyboard.xcarchive'))
+    workspace_index = archive_command.index('-workspace')
+    must(archive_command[workspace_index + 1] == 'Hamster.xcworkspace',
+         'CI archive does not use the Pods workspace')
+else:
+    must('-workspace Hamster.xcworkspace' in workflow,
+         'CI archive does not use the Pods workspace')
 must("macos-13" not in workflow and "upload-artifact@v3" not in workflow and "robinraju/release-downloader" not in workflow, "retired CI path remains")
 required_frameworks = (
     "librime.xcframework", "librime-sbxlm.xcframework", "boost_atomic.xcframework",

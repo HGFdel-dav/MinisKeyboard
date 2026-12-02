@@ -165,11 +165,13 @@ def setup(work: Path, env, report, run=command, copy=clone):
          sdk_tree(target).hex() == SDK_TREE, 'private device SDK tree differs from the pin')
     floor = register_floor(stock_platform / 'Info.plist', dest / PLATFORM / 'Info.plist', stock_version)
     report['stock_floor'], report['job_floor'] = floor
-    select_only_device_sdk(collection, target, work / 'stock-device-sdk', stock_version)
+    # Keep the stock SDK for Xcode's generic-device destination eligibility.
+    # Swift Build's run-destination override must be disabled for the archive,
+    # not defeated by removing the SDK required by that destination.
     selected = dest / 'Contents/Developer'
     e = dict(base, DEVELOPER_DIR=str(selected))
     need(run([xc, '-version'], e).splitlines() == XCODE, 'clone is not pinned Xcode')
-    for selector in (SDK_SELECTOR, 'iphoneos'):
+    for selector in (SDK_SELECTOR,):
         query = [xc, '-version', '-sdk', selector]
         xquery = [xcrun, '--no-cache', '--sdk', selector]
         path = run([*query, 'Path'], e)
@@ -180,7 +182,7 @@ def setup(work: Path, env, report, run=command, copy=clone):
         need(run([*query, 'SDKVersion'], e) == SDK_VERSION and
              run([*xquery, '--show-sdk-version'], e) == SDK_VERSION,
              f'{selector} did not report 15.5')
-    report['default_device_sdk'] = SDK_VERSION
+    report['destination_sdk_retained'] = stock_version
     compiler = Path(run([xcrun, '--no-cache', '--sdk', SDK_SELECTOR, '--find', 'clang'], e))
     need(compiler.is_absolute() and compiler.resolve(strict=True).is_relative_to(selected),
          'SDK compiler is outside the private Xcode')
