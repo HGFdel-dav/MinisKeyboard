@@ -1,6 +1,28 @@
 import Darwin
 import Foundation
 
+/// flock(2) is not exposed to Swift on iOS, where its name resolves to the
+/// C struct instead. Use POSIX record locks there; macOS keeps flock.
+private func rimeDataLock(_ descriptor: Int32, _ operation: Int32) -> Int32 {
+  #if os(iOS) || os(tvOS) || os(watchOS)
+  var lock = flock()
+  if (operation & LOCK_UN) != 0 {
+    lock.l_type = Int16(F_UNLCK)
+  } else if (operation & LOCK_EX) != 0 {
+    lock.l_type = Int16(F_WRLCK)
+  } else {
+    lock.l_type = Int16(F_RDLCK)
+  }
+  lock.l_whence = Int16(SEEK_SET)
+  lock.l_start = 0
+  lock.l_len = 0
+  let command = (operation & (LOCK_NB | LOCK_UN)) != 0 ? F_SETLK : F_SETLKW
+  return fcntl(descriptor, command, &lock)
+  #else
+  return flock(descriptor, operation)
+  #endif
+}
+
 public enum RimeDataLeaseError: Error, LocalizedError {
   case appGroupUnavailable
   case openFailed(Int32)
@@ -54,7 +76,7 @@ public final class RimeDataLease {
         Darwin.close(fd)
         throw RimeDataLeaseError.cancelled
       }
-      if Darwin.flock(fd, operation | LOCK_NB) == 0 {
+      if rimeDataLock(fd, operation | LOCK_NB) == 0 {
         self.descriptor = fd
         return
       }
@@ -77,7 +99,7 @@ public final class RimeDataLease {
     defer { releaseLock.unlock() }
     guard !released else { return }
     released = true
-    _ = Darwin.flock(descriptor, LOCK_UN)
+    _ = rimeDataLock(descriptor, LOCK_UN)
     _ = Darwin.close(descriptor)
   }
 
