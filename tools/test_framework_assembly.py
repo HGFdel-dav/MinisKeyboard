@@ -127,7 +127,7 @@ class AssemblyTests(unittest.TestCase):
                 self.assertEqual(c.count('-library'), 1)
                 self.assertIn(c.count('-headers'), (0, 1))
         for name, data in report['frameworks'].items():
-            if name in ('boost_atomic', 'boost_filesystem', 'boost_regex', 'boost_locale'):
+            if name in ('boost_atomic', 'boost_filesystem', 'boost_regex', 'boost_locale', 'librime-sbxlm'):
                 self.assertNotIn('ios-arm64/Headers/public.h', data['files'])
             else:
                 self.assertIn('ios-arm64/Headers/public.h', data['files'])

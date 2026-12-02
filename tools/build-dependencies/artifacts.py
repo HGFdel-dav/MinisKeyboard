@@ -103,10 +103,12 @@ def inspect_binary(data):
     require(cursor == 32 + cmdbytes and len(builds) == 1, 'Require exactly one LC_BUILD_VERSION per object; legacy min-version alone is not SDK proof')
     return [dict(arch=CPUS[cpu], symbols=symbols, **builds[0])]
 
-# Boost ships one shared header tree. Only boost_system publishes it so
-# Xcode does not try to install five identical include trees.
-HEADERLESS_BOOST = frozenset({'boost_atomic', 'boost_filesystem',
-                              'boost_regex', 'boost_locale'})
+# Shared include trees that Xcode would otherwise install several times.
+# Only boost_system publishes the Boost headers and only librime publishes
+# the Rime API headers; the other archives stay headerless.
+HEADERLESS_FRAMEWORKS = frozenset({'boost_atomic', 'boost_filesystem',
+                                   'boost_regex', 'boost_locale',
+                                   'librime-sbxlm'})
 
 
 def check_framework(root, name, lock, require_headers=False):
@@ -241,7 +243,7 @@ def verify_artifact(root, lock, lock_sha, project):
     headers_receipt = receipt.get('framework_headers', {})
     require(set(headers_receipt) == set(lock['frameworks']), 'Missing complete header provenance')
     for name in lock['frameworks']:
-        if name in HEADERLESS_BOOST:
+        if name in HEADERLESS_FRAMEWORKS:
             continue
         expected_headers = headers_receipt[name]
         require(set(expected_headers) == {s['id'] for s in lock['slices']}, 'Missing header slice provenance')
@@ -260,7 +262,7 @@ def verify_artifact(root, lock, lock_sha, project):
     require({name for name in actual if name.startswith('licenses/')} == license_files,
             'Unexpected license payload')
     frameworks = {name: check_framework(root, name, lock,
-                                        require_headers=name not in HEADERLESS_BOOST)
+                                        require_headers=name not in HEADERLESS_FRAMEWORKS)
                   for name in lock['frameworks']}
     support = check_support(root / 'Resources/SharedSupport/SharedSupport.zip', lock, lock_sha)
     return {'status': 'PASS', 'scope': 'STATIC_AND_LINK_EVIDENCE_NOT_DEVICE_ACCEPTANCE', 'frameworks': frameworks, 'shared_support': support, 'lock_sha256': lock_sha, 'recipe_sha256': recipe_digest()}
