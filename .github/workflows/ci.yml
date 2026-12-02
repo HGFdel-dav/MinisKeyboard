@@ -149,6 +149,7 @@ jobs:
             ENABLE_USER_SCRIPT_SANDBOXING=NO \
             DEAD_CODE_STRIPPING=NO \
             STRIP_INSTALLED_PRODUCT=NO \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
             CODE_SIGNING_ALLOWED=NO
           tar -czf "$RUNNER_TEMP/MinisKeyboard.xcarchive.tgz" -C "$RUNNER_TEMP" MinisKeyboard.xcarchive
 
