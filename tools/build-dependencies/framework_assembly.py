@@ -14,7 +14,8 @@ import shutil
 import struct
 import subprocess
 
-from artifacts import archive_name, check_framework, inspect_binary, inventory
+from artifacts import (HEADERLESS_BOOST, archive_name, check_framework,
+                       inspect_binary, inventory)
 from dependencies import LOCK, digest, load_lock, require, write_json
 
 FRAMEWORKS = ('librime', 'librime-sbxlm', 'boost_atomic', 'boost_filesystem',
@@ -188,28 +189,36 @@ class FrameworkAssembly:
                     staged[sid] = dst
                 xc = self.work / 'Frameworks' / (name + '.xcframework')
                 require(not xc.exists() and not xc.is_symlink(), 'Refusing existing framework')
-                self.command(['xcodebuild', '-create-xcframework',
-                    '-library', staged['ios-arm64'] / archive_name(name),
-                    '-headers', staged['ios-arm64'] / 'Headers',
-                    '-output', xc])
+                create = ['xcodebuild', '-create-xcframework',
+                    '-library', staged['ios-arm64'] / archive_name(name)]
+                if name not in HEADERLESS_BOOST:
+                    create += ['-headers', staged['ios-arm64'] / 'Headers']
+                self.command(create + ['-output', xc])
                 tree(xc)  # Reject symlinks/special files before any output reads.
                 expected_files = {'Info.plist'}
                 with (xc / 'Info.plist').open('rb') as stream:
                     info = plistlib.load(stream)
-                require(all(s.get('HeadersPath') == 'Headers'
-                            for s in info.get('AvailableLibraries', [])),
-                        'Unexpected Info.plist HeadersPath')
+                if name in HEADERLESS_BOOST:
+                    require(all('HeadersPath' not in s
+                                for s in info.get('AvailableLibraries', [])),
+                            'Unexpected Info.plist HeadersPath')
+                else:
+                    require(all(s.get('HeadersPath') == 'Headers'
+                                for s in info.get('AvailableLibraries', [])),
+                            'Unexpected Info.plist HeadersPath')
                 # Verify the real framework including headers, not a projection.
                 for ident, sid in (('ios-arm64', 'ios-arm64'),):
-                    expected = checked[sid][name][2]
-                    require(tree(xc / ident / 'Headers') == expected, 'Output headers changed')
-                    expected_files.update(ident + '/Headers/' + f for f in expected)
+                    if name not in HEADERLESS_BOOST:
+                        expected = checked[sid][name][2]
+                        require(tree(xc / ident / 'Headers') == expected, 'Output headers changed')
+                        expected_files.update(ident + '/Headers/' + f for f in expected)
                     expected_files.add(ident + '/' + archive_name(name))
                     source_lib = staged['ios-arm64'] / archive_name(name)
                     require(digest(xc / ident / archive_name(name)) == digest(source_lib),
                             'XCFramework archive differs from assembly input')
                 require(set(inventory(xc)) == expected_files, 'Unexpected framework output files')
-                result = check_framework(self.work, name, self.lock, require_headers=True)
+                result = check_framework(self.work, name, self.lock,
+                                             require_headers=name not in HEADERLESS_BOOST)
                 report['frameworks'][name] = {'status': 'STATICALLY_VERIFIED',
                                               'slices': result, 'files': inventory(xc)}
                 write_json(self.work / 'assembly-manifest.json', report)

@@ -87,16 +87,21 @@ class AssemblyTests(unittest.TestCase):
             out = '16.0' if self.damage == 'sdk' else '15.5'
         elif argv[:2] == ['xcodebuild', '-create-xcframework']:
             xc = Path(argv[-1]); xc.mkdir(parents=True)
-            lib, hdr = Path(argv[3]), Path(argv[5])
+            lib = Path(argv[3])
             dst = xc / 'ios-arm64'; dst.mkdir()
             shutil.copyfile(lib, dst / lib.name)
-            shutil.copytree(hdr, dst / 'Headers')
-            slices = [{'LibraryIdentifier': 'ios-arm64', 'LibraryPath': lib.name,
-                       'HeadersPath': 'Headers', 'SupportedPlatform': 'ios',
-                       'SupportedArchitectures': ['arm64']}]
+            item = {'LibraryIdentifier': 'ios-arm64', 'LibraryPath': lib.name,
+                    'SupportedPlatform': 'ios', 'SupportedArchitectures': ['arm64']}
+            if '-headers' in argv:
+                hdr = Path(argv[argv.index('-headers') + 1])
+                shutil.copytree(hdr, dst / 'Headers')
+                item['HeadersPath'] = 'Headers'
+            slices = [item]
             if self.damage == 'info': slices[0]['SupportedPlatformVariant'] = 'macabi'
-            if self.damage == 'headerspath': slices[0]['HeadersPath'] = '../escape'
-            if self.damage == 'headers': (xc/'ios-arm64'/'Headers'/'public.h').write_text('changed')
+            if self.damage == 'headerspath' and 'HeadersPath' in slices[0]:
+                slices[0]['HeadersPath'] = '../escape'
+            if self.damage == 'headers' and (xc/'ios-arm64'/'Headers').is_dir():
+                (xc/'ios-arm64'/'Headers'/'public.h').write_text('changed')
             if self.damage == 'extra': (xc / 'unexpected').write_text('unexpected')
             if self.damage == 'symlink': (xc / 'linked').symlink_to(self.root)
             if self.damage == 'archive': (xc/'ios-arm64'/Path(argv[3]).name).write_bytes(b'bad')
@@ -120,9 +125,12 @@ class AssemblyTests(unittest.TestCase):
         for c in self.calls:
             if '-create-xcframework' in c:
                 self.assertEqual(c.count('-library'), 1)
-                self.assertEqual(c.count('-headers'), 1)
+                self.assertIn(c.count('-headers'), (0, 1))
         for name, data in report['frameworks'].items():
-            self.assertIn('ios-arm64/Headers/public.h', data['files'])
+            if name in ('boost_atomic', 'boost_filesystem', 'boost_regex', 'boost_locale'):
+                self.assertNotIn('ios-arm64/Headers/public.h', data['files'])
+            else:
+                self.assertIn('ios-arm64/Headers/public.h', data['files'])
             self.assertEqual(data['slices']['ios-arm64']['objects_per_arch'], {'arm64': 1})
         self.assertEqual(json.loads((b.work/'assembly-manifest.json').read_text()), report)
         self.assertEqual(len(list(b.work.glob('command-*.stdout.log'))), 14)
