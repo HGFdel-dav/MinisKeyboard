@@ -37,9 +37,19 @@ public extension FileManager {
       do {
         let attributes = try fm.attributesOfItem(atPath: current.path)
         if attributes[.type] as? FileAttributeType == .typeSymbolicLink {
+          // Foundation no longer resolves the root /var alias in newer macOS
+          // releases, so read the link target directly. Only the two OS
+          // aliases are tolerated; any other link still fails closed.
+          let target = (try? fm.destinationOfSymbolicLink(atPath: current.path)) ?? ""
+          let relative = URL(fileURLWithPath: target,
+                             relativeTo: current.deletingLastPathComponent())
+            .standardizedFileURL.path
           let resolved = current.resolvingSymlinksInPath().path
-          guard (current.path == "/var" && resolved == "/private/var") ||
-                (current.path == "/tmp" && resolved == "/private/tmp") else {
+          let destination = target.hasPrefix("/") ? target : relative
+          guard (current.path == "/var" && (resolved == "/private/var" ||
+                                            destination == "/private/var")) ||
+                (current.path == "/tmp" && (resolved == "/private/tmp" ||
+                                            destination == "/private/tmp")) else {
             throw CocoaError(.fileReadUnsupportedScheme)
           }
         }
