@@ -34,6 +34,13 @@ struct WordTransactionCrashWorker {
     }
     do {
       if command == "recover" {
+        FileHandle.standardError.write(Data("worker: varTarget=\((try? FileManager.default.destinationOfSymbolicLink(atPath: "/var")) ?? "nil")\n".utf8))
+        do {
+          try FileManager.validateRimeCopyAncestors(root.appendingPathComponent("journal", isDirectory: true))
+          FileHandle.standardError.write(Data("worker: ancestors ok\n".utf8))
+        } catch {
+          FileHandle.standardError.write(Data("worker: ancestors failed \(error)\n".utf8))
+        }
         try transaction.recover()
       } else if command == "crash" || command == "crashRollback" {
         FileHandle.standardError.write(Data("worker: root=\(root.path) journalExists=\(FileManager.default.fileExists(atPath: root.appendingPathComponent("journal/active.json").path))\n".utf8))
