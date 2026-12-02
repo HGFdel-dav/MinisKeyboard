@@ -37,6 +37,13 @@ struct WordTransactionCrashWorker {
         try transaction.recover()
       } else if command == "crash" || command == "crashRollback" {
         FileHandle.standardError.write(Data("worker: root=\(root.path) journalExists=\(FileManager.default.fileExists(atPath: root.appendingPathComponent("journal/active.json").path))\n".utf8))
+        var scan = root.standardizedFileURL
+        while scan.path != "/" {
+          let attrs = try? FileManager.default.attributesOfItem(atPath: scan.path)
+          let kind = (attrs?[.type] as? FileAttributeType).map { String(describing: $0) } ?? "nil"
+          FileHandle.standardError.write(Data("anc \(scan.path) type=\(kind) resolved=\(scan.resolvingSymlinksInPath().path)\n".utf8))
+          scan = scan.deletingLastPathComponent()
+        }
         try transaction.recover()
         FileHandle.standardError.write(Data("worker: recover ok\n".utf8))
         try transaction.replace(RimeDataRole.allCases.map {
