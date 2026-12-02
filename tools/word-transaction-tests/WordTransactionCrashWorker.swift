@@ -34,7 +34,10 @@ struct WordTransactionCrashWorker {
     }
     do {
       if command == "recover" {
-        FileHandle.standardError.write(Data("worker: varTarget=\((try? FileManager.default.destinationOfSymbolicLink(atPath: "/var")) ?? "nil")\n".utf8))
+        let varURL = URL(fileURLWithPath: "/var")
+        let varTarget = (try? FileManager.default.destinationOfSymbolicLink(atPath: varURL.path)) ?? "nil"
+        let varRelative = URL(fileURLWithPath: varTarget, relativeTo: varURL.deletingLastPathComponent()).standardizedFileURL.path
+        FileHandle.standardError.write(Data("worker: varPath=\(varURL.path) target=\(varTarget) relative=\(varRelative) resolved=\(varURL.resolvingSymlinksInPath().path)\n".utf8))
         do {
           try FileManager.validateRimeCopyAncestors(root.appendingPathComponent("journal", isDirectory: true))
           FileHandle.standardError.write(Data("worker: ancestors ok\n".utf8))
